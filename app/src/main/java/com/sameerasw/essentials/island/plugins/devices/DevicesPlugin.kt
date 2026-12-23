@@ -221,6 +221,7 @@ class DevicesPlugin : BaseIslandPlugin() {
         val c = ctx ?: return
         if (!settings.isIslandShowDevicesEnabled() || !settings.isIslandLineStageEnabled() || !hasPermission()) return
         if (isComputer(device) || device.address !in visibleBondedAddresses()) return
+        if (!settings.isIslandDeviceAlertEnabled(device.address)) return
         val name = nameOf(device)
         val battery = if (connected) batteryOf(device) else -1
         event = DeviceEvent(device.address, connected, name, iconFor(device, name), battery)
@@ -280,7 +281,10 @@ class DevicesPlugin : BaseIslandPlugin() {
             items += IslandItem(
                 key = BATTERY_KEY,
                 priority = IslandPriority.DEVICES,
+                inlinePeek = true,
                 placement = CompactPlacement.Dynamic,
+                chipLabel = "${d.level}%".takeIf { showLevel },
+                chipProgress = d.level / 100f,
                 outlineAccent = color ?: idleColor(),
                 compact = listOf(
                     CompactCell("devices.battery.level") { DeviceBattery(d.level, iconStyle, showLevel, color ?: idleColor()) },
@@ -299,6 +303,8 @@ class DevicesPlugin : BaseIslandPlugin() {
             items += IslandItem(
                 key = ITEM_KEY,
                 priority = IslandPriority.DEVICES,
+                inlinePeek = true,
+                compactVisible = false,
                 placement = CompactPlacement.Dynamic,
                 compact = listOf(
                     CompactCell("devices.icon") { IslandIcon(e.iconRes, size = 18.dp, tint = tint ?: islandAccent()) },
@@ -306,6 +312,7 @@ class DevicesPlugin : BaseIslandPlugin() {
                 line = LineContent(
                     icon = { IslandIcon(e.iconRes, tint = tint ?: islandAccent()) },
                     start = e.name,
+                    inlineText = e.name,
                     end = context.getString(if (e.connected) R.string.island_devices_connected else R.string.island_devices_disconnected),
                     endSlot = if (battery >= 0) {
                         { DeviceBattery(battery, iconStyle, showLevel = true, color = levelColor(battery) ?: idleColor()) }

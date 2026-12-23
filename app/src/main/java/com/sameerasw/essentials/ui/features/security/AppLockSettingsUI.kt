@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
@@ -41,14 +40,13 @@ import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
 import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.BiometricHelper
 import com.sameerasw.essentials.utils.PermissionUtils
+import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.viewmodels.MainViewModel
-import com.sameerasw.essentials.viewmodels.PermissionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppLockSettingsUI(
     viewModel: MainViewModel,
-    permissionViewModel: PermissionViewModel = viewModel(),
     modifier: Modifier = Modifier,
     highlightKey: String? = null,
 ) {
@@ -58,7 +56,7 @@ fun AppLockSettingsUI(
 
     val isAppLockEnabled by viewModel.isAppLockEnabled
     val isUseUsageAccess by viewModel.isUseUsageAccess
-    val isAccessibilityEnabled by permissionViewModel.isAccessibilityEnabled
+    val isAccessibilityEnabled by viewModel.isAccessibilityEnabled
     val isUsageStatsPermissionGranted by viewModel.isUsageStatsPermissionGranted
 
     val canEnableAppLock =
@@ -110,15 +108,19 @@ fun AppLockSettingsUI(
                                         R.string.app_lock_disable_auth_subtitle,
                                     )
                                 },
-                            onSuccess = { viewModel.setAppLockEnabled(enabled, context) },
+                            onSuccess = {
+                                viewModel.setAppLockEnabled(enabled, context)
+                                if (enabled && !PermissionUtils.canStartFromBackgroundOnXiaomi(context)) showPermissionSheet = true
+                            },
                         )
                     } else {
                         viewModel.setAppLockEnabled(enabled, context)
+                        if (enabled && !PermissionUtils.canStartFromBackgroundOnXiaomi(context)) showPermissionSheet = true
                     }
                 },
                 enabled = canEnableAppLock,
                 onDisabledClick = { showPermissionSheet = true },
-                modifier = Modifier.highlight(highlightKey == "app_lock_enabled"),
+                modifier = Modifier.highlight("app_lock_enabled", highlightKey),
             )
 
             FeatureCard(
@@ -130,7 +132,7 @@ fun AppLockSettingsUI(
                 hasMoreSettings = true,
                 onToggle = {},
                 onClick = { isAppSelectionSheetOpen = true },
-                modifier = Modifier.highlight(highlightKey == "app_lock_selected_apps"),
+                modifier = Modifier.highlight("app_lock_selected_apps", highlightKey),
             )
 
             ConfigPickerItem(
@@ -139,7 +141,7 @@ fun AppLockSettingsUI(
                 iconRes = R.drawable.rounded_lock_clock_24,
                 isEnabled = isAppLockEnabled,
                 selectedValue = delayLabels[viewModel.appLockAutoLockDelayIndex.intValue],
-                modifier = Modifier.highlight(highlightKey == "app_lock_auto_lock_delay"),
+                modifier = Modifier.highlight("app_lock_auto_lock_delay", highlightKey),
             ) {
                 delayLabels.forEachIndexed { index, label ->
                     SegmentedDropdownMenuItem(
@@ -201,7 +203,7 @@ fun AppLockSettingsUI(
                 )
 
             val permissionsList =
-                if (isUseUsageAccess) {
+                (if (isUseUsageAccess) {
                     val usageStatsItem =
                         PermissionItem(
                             iconRes = R.drawable.rounded_data_usage_24,
@@ -215,12 +217,11 @@ fun AppLockSettingsUI(
                     listOf(accessibilityItem, usageStatsItem)
                 } else {
                     listOf(accessibilityItem)
-                }
+                }) + listOfNotNull(PermissionUIHelper.getPermissionItem("XIAOMI_BACKGROUND_POPUP", context, viewModel))
 
             PermissionsBottomSheet(
                 onDismissRequest = {
                     showPermissionSheet = false
-                    permissionViewModel.refreshPermissions(context)
                     viewModel.check(context)
                 },
                 featureTitle = R.string.feat_app_lock_title,

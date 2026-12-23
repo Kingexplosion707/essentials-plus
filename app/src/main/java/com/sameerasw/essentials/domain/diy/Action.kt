@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
+import androidx.core.net.toUri
 import com.google.gson.annotations.SerializedName
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.domain.HapticFeedbackType
@@ -171,6 +172,13 @@ sealed interface Action {
     }
 
     @Keep
+    data object DismissTriggerNotification : Action {
+        override val title: Int = R.string.diy_action_dismiss_notification
+        override val icon: Int = R.drawable.rounded_notifications_off_24
+        override val permissions: List<String> = listOf("NOTIFICATION_LISTENER")
+    }
+
+    @Keep
     data object TurnOffLowPower : Action {
         override val title: Int = R.string.diy_action_low_power_off
         override val icon: Int = R.drawable.rounded_battery_android_frame_shield_24
@@ -274,6 +282,17 @@ sealed interface Action {
         override val isConfigurable: Boolean get() = true
     }
 
+    // Fired by the automation modules for mode conditions; never offered in the action picker
+    @Keep
+    data class ModeConditionChanged(
+        @SerializedName("modeId") val modeId: String = "",
+        @SerializedName("conditionKey") val conditionKey: String = "",
+        @SerializedName("active") val active: Boolean = false,
+    ) : Action {
+        override val title: Int get() = R.string.tab_modes
+        override val icon: Int get() = R.drawable.rounded_photo_filter_24
+    }
+
     @Keep
     data object OpenCamera : Action {
         override val title: Int = R.string.diy_action_open_camera
@@ -369,6 +388,13 @@ sealed interface Action {
     data object PinApp : Action {
         override val title: Int = R.string.diy_action_pin_app
         override val icon: Int = R.drawable.rounded_shield_lock_24
+        override val permissions: List<String> = listOf("shizuku", "root")
+    }
+
+    @Keep
+    data object ClearRecents : Action {
+        override val title: Int = R.string.diy_action_clear_recents
+        override val icon: Int = R.drawable.rounded_cleaning_services_24
         override val permissions: List<String> = listOf("shizuku", "root")
     }
 
@@ -476,6 +502,78 @@ sealed interface Action {
 
         // Shizuku's shell user is refused for other apps' non-exported activities, root is not
         override val permissions: List<String> get() = if (requiresRoot) listOf("ROOT") else emptyList()
+    }
+
+    @Keep
+    enum class ExternalAppMode {
+        @SerializedName("SHORTCUT")
+        SHORTCUT,
+
+        @SerializedName("BROADCAST")
+        BROADCAST,
+    }
+
+    @Keep
+    enum class ExtraType {
+        @SerializedName("STRING")
+        STRING,
+
+        @SerializedName("BOOLEAN")
+        BOOLEAN,
+
+        @SerializedName("INT")
+        INT,
+
+        @SerializedName("LONG")
+        LONG,
+
+        @SerializedName("FLOAT")
+        FLOAT,
+
+        @SerializedName("URI")
+        URI,
+    }
+
+    @Keep
+    data class BroadcastExtra(
+        @SerializedName("key") val key: String = "",
+        @SerializedName("value") val value: String = "",
+        @SerializedName("type") val type: ExtraType = ExtraType.STRING,
+    ) {
+        val typedValue: Any?
+            get() =
+                when (type) {
+                    ExtraType.STRING -> value
+                    ExtraType.BOOLEAN -> value.toBooleanStrictOrNull()
+                    ExtraType.INT -> value.trim().toIntOrNull()
+                    ExtraType.LONG -> value.trim().toLongOrNull()
+                    ExtraType.FLOAT -> value.trim().toFloatOrNull()
+                    ExtraType.URI -> value.trim().takeIf { it.isNotEmpty() }?.toUri()
+                }
+    }
+
+    @Keep
+    data class ExternalApp(
+        @SerializedName("mode") val mode: ExternalAppMode = ExternalAppMode.SHORTCUT,
+        @SerializedName("label") val label: String = "",
+        @SerializedName("packageName") val packageName: String = "",
+        @SerializedName("intentUri") val intentUri: String = "",
+        @SerializedName("broadcastAction") val broadcastAction: String = "",
+        @SerializedName("className") val className: String = "",
+        @SerializedName("data") val data: String = "",
+        @SerializedName("mimeType") val mimeType: String = "",
+        @SerializedName("category") val category: String = "",
+        @SerializedName("extras") val extras: List<BroadcastExtra> = emptyList(),
+    ) : Action {
+        override val title: Int get() = R.string.diy_action_external_app
+        override val icon: Int get() = R.drawable.rounded_open_in_new_24
+        override val isConfigurable: Boolean get() = true
+
+        val isSet: Boolean
+            get() = if (mode == ExternalAppMode.BROADCAST) broadcastAction.isNotBlank() else intentUri.isNotBlank()
+
+        val displayName: String
+            get() = if (mode == ExternalAppMode.BROADCAST) broadcastAction else label
     }
 
     @Keep
@@ -605,6 +703,69 @@ sealed interface Action {
     }
 
     @Keep
+    data object TurnOnDarkTheme : Action {
+        override val title: Int = R.string.diy_action_dark_theme_on
+        override val icon: Int = R.drawable.rounded_dark_mode_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOffDarkTheme : Action {
+        override val title: Int = R.string.diy_action_dark_theme_off
+        override val icon: Int = R.drawable.rounded_light_mode_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object ToggleDarkTheme : Action {
+        override val title: Int = R.string.diy_action_dark_theme_toggle
+        override val icon: Int = R.drawable.rounded_dark_mode_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOnShowTaps : Action {
+        override val title: Int = R.string.diy_action_show_taps_on
+        override val icon: Int = R.drawable.rounded_touch_app_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOffShowTaps : Action {
+        override val title: Int = R.string.diy_action_show_taps_off
+        override val icon: Int = R.drawable.rounded_touch_app_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object ToggleShowTaps : Action {
+        override val title: Int = R.string.diy_action_show_taps_toggle
+        override val icon: Int = R.drawable.rounded_touch_app_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOnBluetooth : Action {
+        override val title: Int = R.string.diy_action_bluetooth_on
+        override val icon: Int = R.drawable.rounded_bluetooth_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOffBluetooth : Action {
+        override val title: Int = R.string.diy_action_bluetooth_off
+        override val icon: Int = R.drawable.rounded_bluetooth_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object ToggleBluetooth : Action {
+        override val title: Int = R.string.diy_action_bluetooth_toggle
+        override val icon: Int = R.drawable.rounded_bluetooth_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
     data object TurnOnWifi : Action {
         override val title: Int = R.string.diy_action_wifi_on
         override val icon: Int = R.drawable.rounded_android_wifi_4_bar_plus_24
@@ -643,6 +804,27 @@ sealed interface Action {
     data object ToggleCellularData : Action {
         override val title: Int = R.string.diy_action_cellular_toggle
         override val icon: Int = R.drawable.rounded_signal_cellular_alt_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOnLocation : Action {
+        override val title: Int = R.string.diy_action_location_on
+        override val icon: Int = R.drawable.rounded_location_on_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object TurnOffLocation : Action {
+        override val title: Int = R.string.diy_action_location_off
+        override val icon: Int = R.drawable.rounded_location_on_24
+        override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
+    }
+
+    @Keep
+    data object ToggleLocation : Action {
+        override val title: Int = R.string.diy_action_location_toggle
+        override val icon: Int = R.drawable.rounded_location_on_24
         override val permissions: List<String> = listOf("SHIZUKU", "ROOT")
     }
 

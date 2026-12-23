@@ -18,10 +18,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,13 +48,71 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.configshare.ConfigGallery
 import com.sameerasw.essentials.island.remote.OvercastLink
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
-import com.sameerasw.essentials.ui.theme.GoogleSansFlexRounded
+import com.sameerasw.essentials.ui.theme.AppFontFamily
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
+
+private data class ReleaseHighlight(
+    val iconRes: Int,
+    val title: String,
+    val summary: String,
+    val body: String,
+    val showGalleryLink: Boolean = false,
+)
+
+private val releaseHighlights =
+    listOf(
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_share_24,
+            title = "Community config sharing",
+            summary = "For island, duo and status bar icons",
+            body = "Share your setup with the community, or browse the gallery and try one someone else made.",
+            showGalleryLink = true,
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_bubble_chart_24,
+            title = "Split live activities",
+            summary = "Separate bubbles on your island",
+            body = "Live activities can now split into their own bubbles, so you can see each one at a glance.",
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_search_24,
+            title = "All new island brief",
+            summary = "Redesigned, with app search",
+            body = "The island brief has been rebuilt from the ground up, and you can now search your apps right from it.",
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_invert_colors_24,
+            title = "Duo adaptive contrast",
+            summary = "Adapts to what is behind it",
+            body = "Duo now adjusts its contrast to whatever is behind it, so it stays readable on any background.",
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_watch_24,
+            title = "Easier Wear OS updates",
+            summary = "In-app updates for your watch",
+            body = "Updating Essentials on your Wear OS watch is now easier, right from within the app.",
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_music_note_24,
+            title = "New media player styles",
+            summary = "More styles and more players",
+            body = "Pick from new media player styles, with support for more players.",
+        ),
+        ReleaseHighlight(
+            iconRes = R.drawable.rounded_extension_24,
+            title = "New island apps",
+            summary = "Tasker integration and new layouts",
+            body = "More apps can show up on your island, including your own through Tasker, with new layouts to display information.",
+        ),
+    )
+
+private val previousUpdatesStart = releaseHighlights.size
 
 /**
  * Slot for custom content to be displayed in the "What's New" screen.
@@ -60,8 +123,9 @@ fun WhatsNewCustomContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val uriHandler = LocalUriHandler.current
     val overcastInstalled = OvercastLink.isInstalled(context)
-    var expandedSection by rememberSaveable { mutableStateOf<Int?>(null) }
+    var expandedSection by rememberSaveable { mutableStateOf<Int?>(0) }
 
     LifecycleResumeEffect(Unit) {
         mainViewModel.check(context)
@@ -77,15 +141,54 @@ fun WhatsNewCustomContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        releaseHighlights.forEachIndexed { index, item ->
+            WhatsNewSectionCard(
+                title = item.title,
+                summary = item.summary,
+                expanded = expandedSection == index,
+                onToggle = { toggle(index) },
+                icon = { SectionIcon(item.iconRes) },
+            ) {
+                Text(
+                    text = item.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (item.showGalleryLink) {
+                    FilledTonalButton(
+                        onClick = {
+                            HapticUtil.performUIHaptic(view)
+                            uriHandler.openUri(ConfigGallery.WEB_URL)
+                        },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_photo_library_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                        TranslatableText(R.string.config_gallery_browse)
+                    }
+                }
+            }
+        }
+
+        TranslatableText(
+            stringResId = R.string.whats_new_previous_updates,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+        )
+
         WhatsNewSectionCard(
-            title = "Overcast is now on Play Store",
-            summary = "Get the weather island provider from Google Play",
-            expanded = expandedSection == 0,
-            onToggle = { toggle(0) },
+            title = "A brand new look to Overcast",
+            summary = "A whole new UI, available on Google Play",
+            expanded = expandedSection == previousUpdatesStart,
+            onToggle = { toggle(previousUpdatesStart) },
             icon = { SectionIcon(R.drawable.overcast_logo, tinted = false) },
         ) {
             Text(
-                text = "Overcast brings live weather to your island as an external provider. It is now available on Google Play, so you can install it and keep it up to date like any other app.",
+                text = "Overcast has a whole new UI. It still brings live weather to your island as an external provider, and you can get it or update it on Google Play.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -103,66 +206,10 @@ fun WhatsNewCustomContent(
         }
 
         WhatsNewSectionCard(
-            title = "Hello foldables",
-            summary = "Layouts built for bigger and wider screens",
-            expanded = expandedSection == 3,
-            onToggle = { toggle(3) },
-            icon = { SectionIcon(R.drawable.rounded_tablet_android_24) },
-        ) {
-            Text(
-                text = "Essentials now uses Navigation3 for adaptive layouts. On foldables and tablets, screens make better use of the extra space with side-by-side panes, and phones in landscape get layouts that fit the wider screen instead of stretching a portrait one.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Unfold your device or rotate your phone to see it in action.",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-
-        WhatsNewSectionCard(
-            title = "Island feels new",
-            summary = "A fresh look with smoother animations",
-            expanded = expandedSection == 4,
-            onToggle = { toggle(4) },
-            icon = { SectionIcon(R.drawable.rounded_auto_awesome_24) },
-        ) {
-            Text(
-                text = "Expanded views have a new translucent design with a soft glow that follows the colors of what you are viewing, from notifications to your music.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Swipe sideways to move between notifications and media players in carousel order, or switch Dismissals to Down to swipe down to dismiss. Media can also live in a secondary bubble or a wide pill, and colors now change smoothly as the island collapses.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Plus many refinements to animations, gestures and stability. Prefer something lighter? Turn off Island transparency for an efficient mode that keeps just the color glow.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        TranslatableText(
-            stringResId = R.string.whats_new_previous_updates,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, top = 8.dp),
-        )
-
-        ShakeForHelpCard(
-            expanded = expandedSection == 2,
-            onToggle = { toggle(2) },
-            mainViewModel = mainViewModel,
-        )
-
-        WhatsNewSectionCard(
             title = stringResource(R.string.whats_new_watchface_title),
             summary = stringResource(R.string.whats_new_watchface_summary),
-            expanded = expandedSection == 1,
-            onToggle = { toggle(1) },
+            expanded = expandedSection == previousUpdatesStart + 1,
+            onToggle = { toggle(previousUpdatesStart + 1) },
             icon = { SectionIcon(R.drawable.rounded_watch_24) },
         ) {
             TranslatableText(
@@ -278,7 +325,7 @@ private fun WhatsNewSectionCard(
                         text = title,
                         style =
                             MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = GoogleSansFlexRounded,
+                                fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Bold,
                             ),
                         color = MaterialTheme.colorScheme.onSurface,

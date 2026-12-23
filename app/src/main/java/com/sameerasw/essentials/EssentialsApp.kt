@@ -9,6 +9,9 @@
 
 package com.sameerasw.essentials
 
+import com.sameerasw.essentials.bridge.ExternalIsland
+import com.sameerasw.essentials.ui.state.MarqueeSpeed
+import com.sameerasw.essentials.ui.theme.UiDesignState
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,6 +23,8 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.domain.modes.ModesController
+import com.sameerasw.essentials.domain.modes.ModesRepository
 import com.sameerasw.essentials.services.receivers.SecurityReceiver
 import com.sameerasw.essentials.services.widgets.BatteriesWidgetReceiver
 import com.sameerasw.essentials.utils.ShizukuUtils
@@ -46,8 +51,13 @@ class EssentialsApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.sameerasw.essentials.utils.OwnAppForeground.register(this)
         com.sameerasw.essentials.data.repository.SettingsRepository(this).syncTorchRestriction()
         context = applicationContext
+        UiDesignState.applyFirstRunDefaults(this)
+        com.sameerasw.essentials.ui.theme.SystemFontState.init(this)
+        MarqueeSpeed.init(this)
+        com.sameerasw.essentials.ui.state.WhatsNewState.init(this)
         com.sameerasw.essentials.utils.HapticUtil.initialize(this)
 
         try {
@@ -56,10 +66,11 @@ class EssentialsApp : Application() {
         }
 
         try {
-            HiddenApiBypass.setHiddenApiExemptions("")
+            HiddenApiBypass.addHiddenApiExemptions("")
         } catch (_: Throwable) {
         }
 
+        ExternalIsland.init(this)
         PorterShizukuBridge.start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
         ShizukuUtils.initialize()
         com.sameerasw.essentials.utils.CarConnectionMonitor
@@ -70,11 +81,18 @@ class EssentialsApp : Application() {
         // Init Automation
         com.sameerasw.essentials.domain.diy.DIYRepository
             .init(this)
+        ModesRepository.init(this)
         com.sameerasw.essentials.services.automation.AutomationManager
             .init(this)
-        com.sameerasw.essentials.services.CalendarSyncManager
-            .init(this)
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.IO).launch {
+            ModesController.startWatching(this@EssentialsApp)
+            com.sameerasw.essentials.utils.network.WeakWifiKeeper
+                .init(this@EssentialsApp)
+            com.sameerasw.essentials.services.CalendarSyncManager
+                .init(this@EssentialsApp)
+        }
+        CoroutineScope(Dispatchers.IO).launch { ModesController.sync(this@EssentialsApp) }
+        CoroutineScope(Dispatchers.IO).launch {
             com.sameerasw.essentials.services.DeviceInfoSyncManager
                 .init(this@EssentialsApp)
         }
@@ -84,7 +102,13 @@ class EssentialsApp : Application() {
         com.sameerasw.essentials.appfunctions.AppFunctionAvailabilityManager
             .updateAvailability(this)
 
-        initSentry()
+        Thread({ initSentry() }, "essentials-sentry-init").start()
+        CoroutineScope(Dispatchers.IO).launch {
+            if (com.sameerasw.essentials.utils.ShellUtils.isRootEnabled(this@EssentialsApp)) {
+                com.sameerasw.essentials.utils.RootUtils
+                    .isRootPermissionGranted()
+            }
+        }
 
         val intentFilter =
             IntentFilter().apply {
@@ -93,11 +117,7 @@ class EssentialsApp : Application() {
                 addAction(Intent.ACTION_USER_PRESENT)
             }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(securityReceiver, intentFilter, RECEIVER_EXPORTED)
-        } else {
-            registerReceiver(securityReceiver, intentFilter)
-        }
+        ContextCompat.registerReceiver(this, securityReceiver, intentFilter, ContextCompat.RECEIVER_EXPORTED)
 
         ContextCompat.registerReceiver(
             this,
@@ -124,14 +144,26 @@ class EssentialsApp : Application() {
 
         SentryAndroid.init(this) { options ->
             options.dsn =
-                "https://e105699467efe3a43a16bfbad3a63b33@o4510996760887296.ingest.de.sentry.io/4510996763312208"
+                "https://QZqCXF2RBsEL1ti5vV3cgKKp@s2978356.ap-sng-8.betterstackdata.com/2978356"
             options.isEnabled = true
 
             options.setBeforeSend { event, hint ->
                 try {
                     val throwable = event.throwable
                     val threadName = event.threads?.firstOrNull()?.name ?: Thread.currentThread().name
-                    val message = event.message?.formatted ?: event.exceptions?.firstOrNull()?.value
+                    val anrStack =
+                        if (throwable == null) {
+                            event.exceptions
+                                ?.firstOrNull()
+                                ?.stacktrace
+                                ?.frames
+                                ?.joinToString("\n") { "    at ${it.module ?: ""}.${it.function ?: ""}(${it.filename ?: ""}:${it.lineno ?: 0})" }
+                        } else {
+                            null
+                        }
+                    val message =
+                        listOfNotNull(event.message?.formatted ?: event.exceptions?.firstOrNull()?.value, anrStack)
+                            .joinToString("\n")
                     com.sameerasw.essentials.utils.LogManager.saveCrashReport(
                         context = this@EssentialsApp,
                         threadName = threadName,

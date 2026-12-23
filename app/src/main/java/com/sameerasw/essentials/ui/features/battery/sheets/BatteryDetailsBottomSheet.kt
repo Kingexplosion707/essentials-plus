@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -56,6 +54,7 @@ import com.sameerasw.essentials.ui.components.battery.BatteryAppsTabContent
 import com.sameerasw.essentials.ui.components.battery.BatteryInfoTabContent
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.BatteryStatsUtil
 import com.sameerasw.essentials.utils.BatteryUsageApp
 import com.sameerasw.essentials.utils.DeviceUtils
@@ -66,6 +65,7 @@ import com.sameerasw.essentials.utils.battery.ChargingModeUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.rememberScrollState
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -197,14 +197,14 @@ fun BatteryDetailsBottomSheet(
     EssentialsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrollState = rememberScrollState(),
     ) {
         Column(
             modifier =
                 Modifier
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
-                    .animateContentSize()
-                    .verticalScroll(rememberScrollState()),
+                    .animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (selectedTab == 0) {
@@ -286,7 +286,7 @@ fun BatteryDetailsBottomSheet(
                                         ChargingMode.LIMITED -> context.getString(R.string.label_charging_mode_limited)
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().highlight("battery_details_label_charging_mode_title_picker"),
                                 title = R.string.label_charging_mode_title,
                             )
                         }
@@ -300,7 +300,7 @@ fun BatteryDetailsBottomSheet(
                     selectedItem = tabResIds[selectedTab],
                     onItemSelected = { selectedTab = tabResIds.indexOf(it) },
                     labelProvider = { context.getString(it) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().highlight("battery_details_label_charging_mode_title_picker_2"),
                 )
             }
 

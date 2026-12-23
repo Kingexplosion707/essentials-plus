@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.ui.features.system
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.sameerasw.essentials.FeatureSettingsActivity
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.components.sliders.ConfigSliderItem
@@ -144,41 +146,41 @@ fun KeyboardSettingsUI(
         RoundedCardContainer(spacing = 2.dp) {
             ConfigSliderItem(
                 title = stringResource(R.string.label_keyboard_height),
-                value = viewModel.keyboardHeight.floatValue,
+                value = viewModel.keyboard.height.floatValue,
                 onValueChange = {
-                    viewModel.setKeyboardHeight(it, context)
+                    viewModel.keyboard.setHeight(it)
                     com.sameerasw.essentials.utils.HapticUtil
                         .performSliderHaptic(view)
                 },
                 valueRange = 200f..600f,
                 steps = 0,
-                modifier = Modifier.highlight(highlightSetting == "keyboard_height"),
+                modifier = Modifier.highlight("keyboard_height", highlightSetting),
             )
 
             ConfigSliderItem(
                 title = stringResource(R.string.label_keyboard_bottom_padding),
-                value = viewModel.keyboardBottomPadding.floatValue,
+                value = viewModel.keyboard.bottomPadding.floatValue,
                 onValueChange = {
-                    viewModel.setKeyboardBottomPadding(it, context)
+                    viewModel.keyboard.setBottomPadding(it)
                     com.sameerasw.essentials.utils.HapticUtil
                         .performSliderHaptic(view)
                 },
                 valueRange = 0f..100f,
                 steps = 0,
-                modifier = Modifier.highlight(highlightSetting == "keyboard_bottom_padding"),
+                modifier = Modifier.highlight("keyboard_bottom_padding", highlightSetting),
             )
 
             ConfigSliderItem(
                 title = stringResource(R.string.label_keyboard_roundness),
-                value = viewModel.keyboardRoundness.floatValue,
+                value = viewModel.keyboard.roundness.floatValue,
                 onValueChange = {
-                    viewModel.setKeyboardRoundness(it, context)
+                    viewModel.keyboard.setRoundness(it)
                     com.sameerasw.essentials.utils.HapticUtil
                         .performSliderHaptic(view)
                 },
                 valueRange = 4f..30f,
                 steps = 0,
-                modifier = Modifier.highlight(highlightSetting == "keyboard_roundness"),
+                modifier = Modifier.highlight("keyboard_roundness", highlightSetting),
             )
         }
 
@@ -214,10 +216,10 @@ fun KeyboardSettingsUI(
                         )
 
                     shapes.forEach { (labelRes, value) ->
-                        val isSelected = viewModel.keyboardShape.intValue == value
+                        val isSelected = viewModel.keyboard.shape.intValue == value
                         androidx.compose.material3.ToggleButton(
                             checked = isSelected,
-                            onCheckedChange = { viewModel.setKeyboardShape(value, context) },
+                            onCheckedChange = { viewModel.keyboard.setShape(value) },
                             modifier = Modifier.weight(1f),
                             shapes =
                                 when (value) {
@@ -243,22 +245,22 @@ fun KeyboardSettingsUI(
             IconToggleItem(
                 iconRes = R.drawable.rounded_keyboard_arrow_down_24,
                 title = stringResource(R.string.label_keyboard_functions_bottom),
-                isChecked = viewModel.isKeyboardFunctionsBottom.value,
-                onCheckedChange = { viewModel.setKeyboardFunctionsBottom(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_functions_bottom"),
+                isChecked = viewModel.keyboard.functionsBottom.value,
+                onCheckedChange = { viewModel.keyboard.setFunctionsBottom(it) },
+                modifier = Modifier.highlight("keyboard_functions_bottom", highlightSetting),
             )
 
             ConfigSliderItem(
                 title = stringResource(R.string.label_keyboard_functions_padding),
-                value = viewModel.keyboardFunctionsPadding.floatValue,
+                value = viewModel.keyboard.functionsPadding.floatValue,
                 onValueChange = {
-                    viewModel.setKeyboardFunctionsPadding(it, context)
+                    viewModel.keyboard.setFunctionsPadding(it)
                     com.sameerasw.essentials.utils.HapticUtil
                         .performSliderHaptic(view)
                 },
                 valueRange = 0f..100f,
                 steps = 0,
-                modifier = Modifier.highlight(highlightSetting == "keyboard_functions_padding"),
+                modifier = Modifier.highlight("keyboard_functions_padding", highlightSetting),
             )
         }
 
@@ -266,61 +268,61 @@ fun KeyboardSettingsUI(
             IconToggleItem(
                 iconRes = R.drawable.rounded_mobile_vibrate_24,
                 title = stringResource(R.string.label_keyboard_haptics),
-                isChecked = viewModel.isKeyboardHapticsEnabled.value,
-                onCheckedChange = { viewModel.setKeyboardHapticsEnabled(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_haptics"),
+                isChecked = viewModel.keyboard.hapticsEnabled.value,
+                onCheckedChange = { viewModel.keyboard.setHapticsEnabled(it) },
+                modifier = Modifier.highlight("keyboard_haptics", highlightSetting),
             )
 
-            if (viewModel.isKeyboardHapticsEnabled.value) {
+            if (viewModel.keyboard.hapticsEnabled.value) {
                 ConfigSliderItem(
                     title = stringResource(R.string.label_keyboard_haptic_strength),
-                    value = viewModel.keyboardHapticStrength.floatValue,
+                    value = viewModel.keyboard.hapticStrength.floatValue,
                     onValueChange = {
-                        viewModel.setKeyboardHapticStrength(it, context)
+                        viewModel.keyboard.setHapticStrength(it)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "keyboard_haptic_strength"),
+                    modifier = Modifier.highlight("keyboard_haptic_strength", highlightSetting),
                 )
             }
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_nightlight_24,
                 title = stringResource(R.string.label_keyboard_always_dark),
-                isChecked = viewModel.isKeyboardAlwaysDark.value,
-                onCheckedChange = { viewModel.setKeyboardAlwaysDark(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_always_dark"),
+                isChecked = viewModel.keyboard.alwaysDark.value,
+                onCheckedChange = { viewModel.keyboard.setAlwaysDark(it) },
+                modifier = Modifier.highlight("keyboard_always_dark", highlightSetting),
             )
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_invert_colors_24,
                 title = stringResource(R.string.label_keyboard_pitch_black),
-                isChecked = viewModel.isKeyboardPitchBlack.value,
-                onCheckedChange = { viewModel.setKeyboardPitchBlack(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_pitch_black"),
+                isChecked = viewModel.keyboard.pitchBlack.value,
+                onCheckedChange = { viewModel.keyboard.setPitchBlack(it) },
+                modifier = Modifier.highlight("keyboard_pitch_black", highlightSetting),
             )
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_content_paste_24,
                 title = stringResource(R.string.label_keyboard_clipboard_enabled),
-                isChecked = viewModel.isKeyboardClipboardEnabled.value,
-                onCheckedChange = { viewModel.setKeyboardClipboardEnabled(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_clipboard_enabled"),
+                isChecked = viewModel.keyboard.clipboardEnabled.value,
+                onCheckedChange = { viewModel.keyboard.setClipboardEnabled(it) },
+                modifier = Modifier.highlight("keyboard_clipboard_enabled", highlightSetting),
             )
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_keyboard_24,
                 title = stringResource(R.string.label_keyboard_long_press_symbols),
-                isChecked = viewModel.isLongPressSymbolsEnabled.value,
-                onCheckedChange = { viewModel.setLongPressSymbolsEnabled(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "keyboard_long_press_symbols"),
+                isChecked = viewModel.keyboard.longPressSymbols.value,
+                onCheckedChange = { viewModel.keyboard.setLongPressSymbols(it) },
+                modifier = Modifier.highlight("keyboard_long_press_symbols", highlightSetting),
             )
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_keyboard_24,
                 title = stringResource(R.string.label_keyboard_accented_characters),
-                isChecked = viewModel.isAccentedCharactersEnabled.value,
-                onCheckedChange = { viewModel.setAccentedCharactersEnabled(it, context) },
-                enabled = viewModel.isLongPressSymbolsEnabled.value,
-                modifier = Modifier.highlight(highlightSetting == "keyboard_accented_characters"),
+                isChecked = viewModel.keyboard.accentedCharacters.value,
+                onCheckedChange = { viewModel.keyboard.setAccentedCharacters(it) },
+                enabled = viewModel.keyboard.longPressSymbols.value,
+                modifier = Modifier.highlight("keyboard_accented_characters", highlightSetting),
             )
 
             IconToggleItem(
@@ -328,7 +330,7 @@ fun KeyboardSettingsUI(
                 title = stringResource(R.string.keyboard_user_dictionary_title),
                 isChecked = viewModel.isUserDictionaryEnabled.value,
                 onCheckedChange = { viewModel.setUserDictionaryEnabled(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "user_dictionary_enabled"),
+                modifier = Modifier.highlight("user_dictionary_enabled", highlightSetting),
             )
 
             if (viewModel.isUserDictionaryEnabled.value) {
@@ -338,8 +340,26 @@ fun KeyboardSettingsUI(
                     isChecked = false,
                     showToggle = false,
                     onCheckedChange = { viewModel.isUserDictionarySheetVisible.value = true },
+                    modifier = Modifier.highlight("keyboard_manage_learned_words", highlightSetting),
                 )
             }
+        }
+
+        RoundedCardContainer(spacing = 2.dp) {
+            IconToggleItem(
+                iconRes = R.drawable.rounded_edit_note_24,
+                title = stringResource(R.string.feat_text_snippets_title),
+                description = stringResource(R.string.feat_text_snippets_desc),
+                showToggle = false,
+                onClick = {
+                    context.startActivity(
+                        Intent(context, FeatureSettingsActivity::class.java).apply {
+                            putExtra("feature", "Text Snippets")
+                        },
+                    )
+                },
+                modifier = Modifier.highlight("feat_text_snippets_title", highlightSetting),
+            )
         }
 
         Spacer(Modifier.height(32.dp))

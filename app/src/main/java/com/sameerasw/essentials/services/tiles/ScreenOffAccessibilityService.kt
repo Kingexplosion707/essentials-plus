@@ -32,6 +32,7 @@ import android.os.SystemClock
 import android.os.Vibrator
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import com.sameerasw.essentials.bridge.ExternalIsland
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.HapticFeedbackType
 import com.sameerasw.essentials.domain.model.AppSelection
@@ -42,12 +43,14 @@ import com.sameerasw.essentials.services.NotificationListener
 import com.sameerasw.essentials.services.handlers.AmbientGlanceHandler
 import com.sameerasw.essentials.services.handlers.AodForceTurnOffHandler
 import com.sameerasw.essentials.services.handlers.AodWallpaperOverlayHandler
+import com.sameerasw.essentials.services.handlers.LockWallpaperAlbumArtHandler
 import com.sameerasw.essentials.services.handlers.AppFlowHandler
 import com.sameerasw.essentials.services.handlers.ButtonRemapHandler
 import com.sameerasw.essentials.services.handlers.DuoOverlayHandler
 import com.sameerasw.essentials.services.handlers.FlashlightHandler
 import com.sameerasw.essentials.island.service.IslandCoordinator
 import com.sameerasw.essentials.services.handlers.NotificationLightingHandler
+import com.sameerasw.essentials.services.handlers.SnippetExpansionHandler
 import com.sameerasw.essentials.services.handlers.OmniGestureOverlayHandler
 import com.sameerasw.essentials.services.handlers.FaceUnlockBrightnessHandler
 import com.sameerasw.essentials.services.handlers.PocketModeHandler
@@ -58,10 +61,12 @@ import com.sameerasw.essentials.services.handlers.StatusBarIconHandler
 import com.sameerasw.essentials.services.handlers.LockscreenShortcutsHandler
 import com.sameerasw.essentials.services.handlers.StatusGlanceHandler
 import com.sameerasw.essentials.services.handlers.VolumeStepsHandler
+import com.sameerasw.essentials.services.handlers.WallpaperDockHandler
 import com.sameerasw.essentials.services.receivers.FlashlightActionReceiver
 import com.sameerasw.essentials.utils.CameraSession
 import com.sameerasw.essentials.utils.FreezeManager
 import com.sameerasw.essentials.utils.PowerButtonGestures
+import com.sameerasw.essentials.utils.BubbleWindowDetector
 import com.sameerasw.essentials.utils.VolumePanelDetector
 import com.sameerasw.essentials.utils.media.AppVolumeController
 import com.sameerasw.essentials.utils.performHapticFeedback
@@ -90,6 +95,7 @@ class ScreenOffAccessibilityService :
     private lateinit var ambientGlanceHandler: AmbientGlanceHandler
     private lateinit var aodForceTurnOffHandler: AodForceTurnOffHandler
     private lateinit var aodWallpaperOverlayHandler: AodWallpaperOverlayHandler
+    private lateinit var lockWallpaperAlbumArtHandler: LockWallpaperAlbumArtHandler
     private lateinit var omniGestureOverlayHandler: OmniGestureOverlayHandler
     private lateinit var statusBarIconHandler: StatusBarIconHandler
     private lateinit var pocketModeHandler: PocketModeHandler
@@ -102,6 +108,8 @@ class ScreenOffAccessibilityService :
     private lateinit var screenshotAutoCleanHandler: ScreenshotAutoCleanHandler
     private lateinit var lockscreenShortcutsHandler: LockscreenShortcutsHandler
     private lateinit var appVolumeOverlayHandler: AppVolumeOverlayHandler
+    private lateinit var snippetExpansionHandler: SnippetExpansionHandler
+    private lateinit var wallpaperDockHandler: WallpaperDockHandler
     private lateinit var statusBarSectionsDebugHandler: com.sameerasw.essentials.services.handlers.StatusBarSectionsDebugHandler
 
     private var lightSensor: Sensor? = null
@@ -228,19 +236,33 @@ class ScreenOffAccessibilityService :
             }
         }
 
-    private fun hasActiveMediaSession(packageName: String): Boolean =
-        try {
-            val msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
-            val componentName =
-                android.content.ComponentName(this, NotificationListener::class.java)
-            val sessions = msm.getActiveSessions(componentName)
-            sessions.any {
-                it.packageName == packageName &&
-                    it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+    @Volatile private var playingMediaPackages: Set<String> = emptySet()
+
+    @Volatile private var mediaSessionRefreshAt = 0L
+    private val mediaSessionExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun hasActiveMediaSession(packageName: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - mediaSessionRefreshAt > 2000L) {
+            mediaSessionRefreshAt = now
+            mediaSessionExecutor.execute {
+                playingMediaPackages =
+                    try {
+                        val msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
+                        val componentName =
+                            android.content.ComponentName(this, NotificationListener::class.java)
+                        msm
+                            .getActiveSessions(componentName)
+                            .filter { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
+                            .map { it.packageName }
+                            .toSet()
+                    } catch (e: Exception) {
+                        emptySet()
+                    }
             }
-        } catch (e: Exception) {
-            false
         }
+        return packageName in playingMediaPackages
+    }
 
     private var screenReceiver: BroadcastReceiver? = null
 
@@ -347,13 +369,16 @@ class ScreenOffAccessibilityService :
                 key == SettingsRepository.KEY_AOD_WALLPAPER_COMPAT ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_USE_ALBUM_ART ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_KEEP_ON_MEDIA ||
-                key == SettingsRepository.KEY_AOD_WALLPAPER_SHARE_LOCK ||
+                key == SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_EXTENDED_MEDIA ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_EXTENDED_APP_ICON ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_EXTENDED_TEXT_SCALE ||
                 key == SettingsRepository.KEY_AOD_WALLPAPER_MEDIA_EXCLUDED_APPS
             ) {
-                if (key == SettingsRepository.KEY_AOD_WALLPAPER_CUSTOM_IMAGE || key == SettingsRepository.KEY_AOD_WALLPAPER_CUSTOM_IMAGE_VERSION) {
+                if (key == SettingsRepository.KEY_AOD_WALLPAPER_CUSTOM_IMAGE ||
+                    key == SettingsRepository.KEY_AOD_WALLPAPER_CUSTOM_IMAGE_VERSION ||
+                    key == SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE
+                ) {
                     aodWallpaperOverlayHandler.invalidateWallpaperCache()
                 }
                 aodWallpaperOverlayHandler.updateState()
@@ -361,8 +386,15 @@ class ScreenOffAccessibilityService :
                     duoOverlayHandler.updateState()
                     statusGlanceHandler.updateState()
                 }
+            } else if (key == SettingsRepository.KEY_WALLPAPER_ALBUM_ART_LOCK ||
+                key == SettingsRepository.KEY_WALLPAPER_MEDIA_EXCLUDED_APPS
+            ) {
+                lockWallpaperAlbumArtHandler.updateState()
             } else if (key?.startsWith("duo_") == true ||
+                key?.startsWith(SettingsRepository.KEY_ISLAND_SHADOW) == true ||
                 key == SettingsRepository.KEY_DUO_ENABLED ||
+                key == SettingsRepository.KEY_ISLAND_ENABLED ||
+                key == SettingsRepository.KEY_ISLAND_DISMISSIBLE ||
                 key == SettingsRepository.KEY_ENABLE_UNSUPPORTED_FEATURES
             ) {
                 duoOverlayHandler.updateState()
@@ -391,6 +423,8 @@ class ScreenOffAccessibilityService :
                 key == SettingsRepository.KEY_LOCKSCREEN_SHORTCUT_RIGHT_ACTIONS
             ) {
                 lockscreenShortcutsHandler.updateState()
+            } else if (key == SettingsRepository.KEY_TEXT_SNIPPETS_ENABLED) {
+                updateSnippetTextListening()
             } else if (key == SettingsRepository.KEY_APP_VOLUME_ENABLED ||
                 key == SettingsRepository.KEY_APP_VOLUME_LEVELS
             ) {
@@ -425,6 +459,8 @@ class ScreenOffAccessibilityService :
         ambientGlanceHandler = AmbientGlanceHandler(this)
         aodForceTurnOffHandler = AodForceTurnOffHandler(this)
         aodWallpaperOverlayHandler = AodWallpaperOverlayHandler(this)
+        lockWallpaperAlbumArtHandler = LockWallpaperAlbumArtHandler(this)
+        lockWallpaperAlbumArtHandler.onLockWallpaperRestored = { aodWallpaperOverlayHandler.invalidateWallpaperCache() }
         omniGestureOverlayHandler = OmniGestureOverlayHandler(this)
         statusBarIconHandler = StatusBarIconHandler(this)
         pocketModeHandler = PocketModeHandler(this)
@@ -435,23 +471,38 @@ class ScreenOffAccessibilityService :
         duoOverlayHandler = DuoOverlayHandler(this)
         islandOverlayHandler = IslandCoordinator(this)
         islandOverlayHandler.onVisibilityChanged = {
-            duoOverlayHandler.setIslandVisible(it)
             LiveUpdateSnoozer.onIslandVisibility(this, it)
         }
+        islandOverlayHandler.onCameraOccupiedChanged = { duoOverlayHandler.setIslandVisible(it) }
+        islandOverlayHandler.onExpandedChanged = { duoOverlayHandler.setIslandExpanded(it) }
         duoOverlayHandler.openBrief = { islandOverlayHandler.openBrief() }
+        islandOverlayHandler.onDismissedChanged = { if (!ExternalIsland.active) duoOverlayHandler.setIslandDismissed(it) }
+        duoOverlayHandler.showIsland = {
+            if (ExternalIsland.active) ExternalIsland.showDismissed() else islandOverlayHandler.showDismissed()
+        }
+        ExternalIsland.onChanged = {
+            islandOverlayHandler.updateState()
+            duoOverlayHandler.setIslandDismissed(ExternalIsland.active && ExternalIsland.dismissed)
+            duoOverlayHandler.updateState()
+        }
         statusGlanceHandler = StatusGlanceHandler(this)
         statusBarSectionsDebugHandler = com.sameerasw.essentials.services.handlers.StatusBarSectionsDebugHandler(this)
         lockscreenShortcutsHandler = LockscreenShortcutsHandler(this, flashlightHandler)
         appVolumeOverlayHandler = AppVolumeOverlayHandler(this)
         screenshotShareCleanupHandler = ScreenshotShareCleanupHandler(this, serviceScope)
         screenshotAutoCleanHandler = ScreenshotAutoCleanHandler(this, serviceScope)
+        snippetExpansionHandler = SnippetExpansionHandler(this)
+        wallpaperDockHandler = WallpaperDockHandler(this)
 
         flashlightHandler.register()
         statusBarIconHandler.register()
         screenshotAutoCleanHandler.register()
+        wallpaperDockHandler.start()
         smartPixelsHandler.init()
         duoOverlayHandler.init()
+        if (ExternalIsland.active) duoOverlayHandler.setIslandDismissed(ExternalIsland.dismissed)
         statusGlanceHandler.init()
+        lockWallpaperAlbumArtHandler.init()
         AppVolumeController.updateState(this)
         setupReceivers()
     }
@@ -560,7 +611,6 @@ class ScreenOffAccessibilityService :
             IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_PRESENT)
                 addAction("SHOW_AMBIENT_GLANCE")
                 addAction("HIDE_AMBIENT_GLANCE_TEMPORARILY")
                 addAction("FORCE_TURN_OFF_AOD")
@@ -572,7 +622,13 @@ class ScreenOffAccessibilityService :
                 addAction(FlashlightActionReceiver.ACTION_INCREASE)
                 addAction(FlashlightActionReceiver.ACTION_DECREASE)
             }
-        registerReceiver(screenReceiver, filter, RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         registerReceiver(
             remapReceiver,
             IntentFilter().apply {
@@ -625,7 +681,10 @@ class ScreenOffAccessibilityService :
                     AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
                     AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
+        updateSnippetTextListening()
+        wallpaperDockHandler.updateEventSubscription()
         updateOmniOverlay()
+        com.sameerasw.essentials.island.service.SharedOverlayWindow.revalidate()
         duoOverlayHandler.restart()
         statusGlanceHandler.restart()
         islandOverlayHandler.restart()
@@ -668,8 +727,24 @@ class ScreenOffAccessibilityService :
         omniGestureOverlayHandler.updateOverlay(shouldShow, height, width, isPreview)
     }
 
+    private fun updateSnippetTextListening() {
+        val info = serviceInfo ?: return
+        val enabled = SettingsRepository(this).isTextSnippetsEnabled()
+        val target =
+            if (enabled) {
+                info.eventTypes or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            } else {
+                info.eventTypes and AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED.inv()
+            }
+        if (info.eventTypes != target) {
+            info.eventTypes = target
+            serviceInfo = info
+        }
+    }
+
     override fun onDestroy() {
         Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+        mediaSessionExecutor.shutdown()
         try {
             unregisterReceiver(screenReceiver)
         } catch (_: Exception) {
@@ -686,11 +761,13 @@ class ScreenOffAccessibilityService :
         ambientGlanceHandler.removeOverlay()
         aodForceTurnOffHandler.removeOverlay()
         aodWallpaperOverlayHandler.removeOverlay()
+        lockWallpaperAlbumArtHandler.destroy()
         pocketModeHandler.removeOverlay()
         faceUnlockBrightnessHandler.onDestroy()
         buttonRemapHandler.isVolumeDialogVisible = false
         omniGestureOverlayHandler.removeOverlay()
         smartPixelsHandler.destroy()
+        ExternalIsland.onChanged = null
         duoOverlayHandler.destroy()
         islandOverlayHandler.onDestroy()
         statusGlanceHandler.destroy()
@@ -699,6 +776,7 @@ class ScreenOffAccessibilityService :
         statusBarSectionsDebugHandler.destroy()
         statusBarIconHandler.unregister()
         screenshotAutoCleanHandler.unregister()
+        wallpaperDockHandler.destroy()
         stopInputEventListener()
         cancelPocketFlashlightTurnOff()
         if (isProximityRegistered) {
@@ -734,6 +812,11 @@ class ScreenOffAccessibilityService :
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
 
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            wallpaperDockHandler.onContentChanged(event)
+            return
+        }
+
         val trustsEventPackage = event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
         val detectedPackage = if (trustsEventPackage) event.packageName?.toString() else null
         if (detectedPackage == null || detectedPackage == "android") {
@@ -746,6 +829,10 @@ class ScreenOffAccessibilityService :
             screenshotShareCleanupHandler.onViewClicked(event, appFlowHandler.currentPackage)
         }
 
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            snippetExpansionHandler.onTextChanged(event)
+        }
+
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) {
@@ -756,12 +843,14 @@ class ScreenOffAccessibilityService :
             lockscreenShortcutsHandler.onWindowsChanged()
             appVolumeOverlayHandler.onWindowsChanged()
             statusBarSectionsDebugHandler.onWindowsChanged()
+            wallpaperDockHandler.onWindowsChanged()
         }
     }
 
     private fun applyDetectedPackage(detectedPackage: String) {
         appFlowHandler.onPackageChanged(detectedPackage)
         screenshotShareCleanupHandler.onForegroundPackage(appFlowHandler.currentPackage)
+        duoOverlayHandler.onForegroundPackage(appFlowHandler.currentPackage)
         islandOverlayHandler.onForegroundPackage(detectedPackage)
         islandOverlayHandler.updateConsciousGateState()
     }
@@ -856,7 +945,8 @@ class ScreenOffAccessibilityService :
             if (VolumePanelDetector.isVolumePanel(window)) return@any false
             val titled = SHADE_WINDOW_TITLES.any { title.contains(it, ignoreCase = true) }
             window.getBoundsInScreen(bounds)
-            bounds.height() >= screenHeight * if (titled) 0.2f else 0.4f
+            bounds.height() >= screenHeight * (if (titled) 0.2f else 0.4f) &&
+                (titled || !BubbleWindowDetector.isBubbleWindow(window))
         }
     }
 
@@ -1241,6 +1331,8 @@ class ScreenOffAccessibilityService :
         private const val UNLOCK_SHADE_GRACE_MS = 1500L
 
         var instance: ScreenOffAccessibilityService? = null
+
+        fun duoCameraCenterX(): Float? = instance?.takeIf { it::duoOverlayHandler.isInitialized }?.duoOverlayHandler?.cameraCenterX()
 
         fun updateSmartPixelsState() {
             instance?.smartPixelsHandler?.updateState()

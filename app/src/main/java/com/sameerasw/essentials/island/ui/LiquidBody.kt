@@ -99,7 +99,7 @@ class LiquidBody(private val spec: LiquidSpec, private val field: LiquidField? =
                 val frame = withFrameNanos { it }
                 val dt = if (last == 0L) FALLBACK_DT else ((frame - last) / NANOS).coerceAtMost(MAX_DT)
                 last = frame
-            } while (step(dt))
+            } while (step(dt * IslandMotion.liquidSpeed))
         }
     }
 
@@ -165,8 +165,12 @@ fun rememberLiquidBody(
     return body
 }
 
-fun Modifier.liquid(body: LiquidBody, origin: TransformOrigin = TransformOrigin.Center): Modifier =
-    this.then(LiquidTrackElement(body)).graphicsLayer { body.applyTo(this, origin) }
+fun Modifier.liquid(
+    body: LiquidBody,
+    origin: TransformOrigin = TransformOrigin.Center,
+    stretches: () -> Boolean = { true },
+): Modifier =
+    this.then(LiquidTrackElement(body)).graphicsLayer { if (stretches()) body.applyTo(this, origin) }
 
 private class LiquidTrackElement(val body: LiquidBody) : ModifierNodeElement<LiquidTrackNode>() {
     override fun create() = LiquidTrackNode(body)

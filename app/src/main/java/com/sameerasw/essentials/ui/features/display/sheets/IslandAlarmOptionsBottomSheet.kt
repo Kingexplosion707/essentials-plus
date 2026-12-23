@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
 import com.sameerasw.essentials.ui.core.cards.ConfigPickerItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -42,6 +44,7 @@ fun IslandAlarmOptionsBottomSheet(
 
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = rememberScrollState(),
     ) {
         Column(
             modifier =
@@ -66,7 +69,7 @@ fun IslandAlarmOptionsBottomSheet(
                     title = stringResource(R.string.island_alarm_window_title),
                     selectedValue = stringResource(R.string.island_alarm_window_hours, viewModel.islandAlarmWindowHours.intValue),
                     iconRes = R.drawable.rounded_schedule_24,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().highlight("island_alarm_options_island_alarm_window_title"),
                 ) {
                     ALARM_WINDOW_OPTIONS.forEach { hours ->
                         SegmentedDropdownMenuItem(
@@ -90,7 +93,7 @@ fun IslandAlarmOptionsBottomSheet(
                 )
             }
 
-            IslandLauncherOnlyToggle(SettingsRepository.KEY_ISLAND_ALARM_LAUNCHER_ONLY)
+            IslandVisibilityOptions("alarm")
         }
     }
 }

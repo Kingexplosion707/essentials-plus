@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,6 +33,8 @@ import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.pickers.ColorSwatchPicker
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.DuoBatteryLevels
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
@@ -56,6 +59,7 @@ fun BatteryColorOptions(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoBatteryLowColorEnabled(checked)
                 },
+                modifier = Modifier.highlight("battery_color_options_duo_battery_low_color_title"),
             )
             AnimatedVisibility(
                 visible = viewModel.isDuoBatteryLowColorEnabled.value,
@@ -93,6 +97,7 @@ fun BatteryColorOptions(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoBatteryCriticalColorEnabled(checked)
                 },
+                modifier = Modifier.highlight("battery_color_options_duo_battery_critical_color_title"),
             )
             AnimatedVisibility(
                 visible = viewModel.isDuoBatteryCriticalColorEnabled.value,
@@ -131,6 +136,7 @@ fun BatteryColorOptions(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoBatteryPowerSaveColorEnabled(checked)
                 },
+                modifier = Modifier.highlight("battery_color_options_duo_battery_power_save_color_title"),
             )
             AnimatedVisibility(
                 visible = viewModel.isDuoBatteryPowerSaveColorEnabled.value,
@@ -159,6 +165,7 @@ fun BatteryColorOptions(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoBatteryChargingColorEnabled(checked)
                 },
+                modifier = Modifier.highlight("battery_color_options_duo_battery_charging_color_title"),
             )
             AnimatedVisibility(
                 visible = viewModel.isDuoBatteryChargingColorEnabled.value,
@@ -188,6 +195,7 @@ fun BatteryColorOptions(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setIslandBatteryIdleColorEnabled(checked)
                     },
+                    modifier = Modifier.highlight("battery_color_options_island_battery_idle_color_title"),
                 )
                 AnimatedVisibility(
                     visible = viewModel.isIslandBatteryIdleColorEnabled.value,
@@ -236,6 +244,7 @@ fun DuoBatteryOptionsBottomSheet(
 ) {
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = rememberScrollState(),
     ) {
         Column(
             modifier =
@@ -251,6 +260,23 @@ fun DuoBatteryOptionsBottomSheet(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
             )
+
+            val view = LocalView.current
+            RoundedCardContainer(
+                spacing = 2.dp,
+                cornerRadius = 24.dp,
+            ) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_battery_charging_60_24,
+                    modifier = Modifier.whatsNewSetting("duo_battery_charging_animation_loop").highlight("duo_battery_options_duo_battery_charging_animation_loop_title"),
+                    title = stringResource(R.string.duo_battery_charging_animation_loop_title),
+                    isChecked = viewModel.isDuoBatteryChargingAnimationLoop.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setDuoBatteryChargingAnimationLoop(checked)
+                    },
+                )
+            }
 
             BatteryColorOptions(viewModel, showLevels = true)
         }

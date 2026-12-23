@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +28,8 @@ import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -44,7 +47,7 @@ fun IslandNavigationOptionsBottomSheet(
     fun distanceLabel(meters: Int) =
         if (meters == 0) stringResource(R.string.island_navigation_expand_off) else stringResource(R.string.island_navigation_expand_meters, meters)
 
-    EssentialsBottomSheet(onDismissRequest = onDismissRequest) {
+    EssentialsBottomSheet(onDismissRequest = onDismissRequest, scrollState = rememberScrollState()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -91,7 +94,7 @@ fun IslandNavigationOptionsBottomSheet(
                         onItemSelected = { viewModel.setIslandNavigationOnNew(it) },
                         labelProvider = { labels[it].orEmpty() },
                         title = R.string.island_navigation_on_new_title,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().highlight("island_navigation_options_island_navigation_expand_off_picker"),
                     )
                 }
 
@@ -99,7 +102,7 @@ fun IslandNavigationOptionsBottomSheet(
                     title = stringResource(R.string.island_navigation_expand_title),
                     selectedValue = distanceLabel(viewModel.islandNavigationExpandDistance.intValue),
                     iconRes = R.drawable.rounded_magnify_fullscreen_24,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().highlight("island_navigation_options_island_navigation_expand_title"),
                 ) {
                     EXPAND_DISTANCE_OPTIONS.forEach { meters ->
                         SegmentedDropdownMenuItem(
@@ -125,9 +128,33 @@ fun IslandNavigationOptionsBottomSheet(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setIslandNavigationPeekAfterExpand(it)
                         },
+                        modifier = Modifier.highlight("island_navigation_options_island_navigation_peek_after_expand_title"),
                     )
                 }
+
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_directions_car_24,
+                    title = stringResource(R.string.island_navigation_hide_while_driving_title),
+                    isChecked = viewModel.isIslandNavigationHideWhileDriving.value,
+                    onCheckedChange = {
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setIslandNavigationHideWhileDriving(it)
+                    },
+                    modifier = Modifier.highlight("island_navigation_options_island_navigation_hide_while_driving_title"),
+                )
+
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_visibility_off_24,
+                    modifier = Modifier.whatsNewSetting("island_navigation_hide_in_app").highlight("island_navigation_options_island_navigation_hide_in_app_title"),
+                    title = stringResource(R.string.island_navigation_hide_in_app_title),
+                    isChecked = viewModel.isIslandNavigationHideInApp.value,
+                    onCheckedChange = {
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setIslandNavigationHideInApp(it)
+                    },
+                )
             }
+            IslandVisibilityOptions("navigation")
         }
     }
 }

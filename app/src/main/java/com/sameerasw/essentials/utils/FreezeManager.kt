@@ -13,6 +13,8 @@ import android.content.Context
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -20,6 +22,25 @@ import rikka.shizuku.SystemServiceHelper
 import com.sameerasw.essentials.R
 
 object FreezeManager {
+    private const val RECENT_PREFS = "freeze_recent_prefs"
+
+    val recentRevision = MutableStateFlow(0)
+
+    fun recentTimestamps(context: Context): Map<String, Long> =
+        context.getSharedPreferences(RECENT_PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap()
+
+    private fun markRecent(
+        context: Context,
+        packageName: String,
+        success: Boolean,
+    ): Boolean {
+        if (success) {
+            context.getSharedPreferences(RECENT_PREFS, Context.MODE_PRIVATE).edit().putLong(packageName, System.currentTimeMillis()).apply()
+            recentRevision.update { it + 1 }
+        }
+        return success
+    }
+
     private const val TAG = "FreezeManager"
 
     // Hidden API constants
@@ -40,15 +61,17 @@ object FreezeManager {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val mode = prefs.getInt("freeze_mode", 0) // 0: FREEZE, 1: SUSPEND
 
-        return if (mode == 1) {
-            suspendApp(context, packageName)
-        } else {
-            setApplicationEnabledSetting(
-                context,
-                packageName,
-                COMPONENT_ENABLED_STATE_DISABLED_USER,
-            )
-        }
+        val success =
+            if (mode == 1) {
+                suspendApp(context, packageName)
+            } else {
+                setApplicationEnabledSetting(
+                    context,
+                    packageName,
+                    COMPONENT_ENABLED_STATE_DISABLED_USER,
+                )
+            }
+        return markRecent(context, packageName, success)
     }
 
     /**
@@ -62,17 +85,22 @@ object FreezeManager {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val mode = prefs.getInt("freeze_mode", 0)
 
-        return if (mode == 1) {
-            unsuspendApp(context, packageName)
-        } else {
-            setApplicationEnabledSetting(context, packageName, COMPONENT_ENABLED_STATE_ENABLED)
-        }
+        val success =
+            if (mode == 1) {
+                unsuspendApp(context, packageName)
+            } else {
+                setApplicationEnabledSetting(context, packageName, COMPONENT_ENABLED_STATE_ENABLED)
+            }
+        return markRecent(context, packageName, success)
     }
 
     /**
      * Freeze all selected apps from settings that have auto-freeze ENABLED.
      */
-    fun freezeAll(context: Context) {
+    fun freezeAll(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val json = prefs.getString("freeze_selected_apps", null)
         val excludedJson = prefs.getString("freeze_auto_excluded_apps", null)
@@ -94,7 +122,7 @@ object FreezeManager {
                         emptySet()
                     }
 
-                apps.forEach { app ->
+                apps.filter { packageFilter == null || it.packageName in packageFilter }.forEach { app ->
                     // Freezing happens if it's in the list AND not excluded
                     if (!excludedSet.contains(app.packageName)) {
                         if (!dontFreezeActive || !isAppActive(context, app.packageName)) {
@@ -206,7 +234,10 @@ object FreezeManager {
     /**
      * Freeze EVERY app in the selection list immediately.
      */
-    fun freezeAllManual(context: Context) {
+    fun freezeAllManual(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val json = prefs.getString("freeze_selected_apps", null)
         if (json != null) {
@@ -218,7 +249,7 @@ object FreezeManager {
                             json,
                             Array<com.sameerasw.essentials.domain.model.AppSelection>::class.java,
                         ).toList()
-                apps.forEach { app ->
+                apps.filter { packageFilter == null || it.packageName in packageFilter }.forEach { app ->
                     freezeApp(context, app.packageName)
                 }
             } catch (e: Exception) {
@@ -230,7 +261,10 @@ object FreezeManager {
     /**
      * Unfreeze all picked apps from settings that have auto-freeze ENABLED.
      */
-    fun unfreezeAll(context: Context) {
+    fun unfreezeAll(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val json = prefs.getString("freeze_selected_apps", null)
         val excludedJson = prefs.getString("freeze_auto_excluded_apps", null)
@@ -251,7 +285,7 @@ object FreezeManager {
                         emptySet()
                     }
 
-                apps.forEach { app ->
+                apps.filter { packageFilter == null || it.packageName in packageFilter }.forEach { app ->
                     if (!excludedSet.contains(app.packageName)) {
                         unfreezeApp(context, app.packageName)
                     }
@@ -265,7 +299,10 @@ object FreezeManager {
     /**
      * Unfreeze all picked apps in settings, ignoring the auto-freeze toggle.
      */
-    fun unfreezeAllManual(context: Context) {
+    fun unfreezeAllManual(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val json = prefs.getString("freeze_selected_apps", null)
         if (json != null) {
@@ -277,7 +314,7 @@ object FreezeManager {
                             json,
                             Array<com.sameerasw.essentials.domain.model.AppSelection>::class.java,
                         ).toList()
-                apps.forEach { app ->
+                apps.filter { packageFilter == null || it.packageName in packageFilter }.forEach { app ->
                     unfreezeApp(context, app.packageName)
                 }
             } catch (e: Exception) {
@@ -313,7 +350,7 @@ object FreezeManager {
         return try {
             ShellUtils.runCommand(
                 context,
-                "pm suspend --user 0 $packageName",
+                "pm suspend --user 0 ${ShellUtils.quoteArg(packageName)}",
                 featureName = context.getString(R.string.feat_freeze_title),
             )
             true
@@ -335,7 +372,7 @@ object FreezeManager {
         return try {
             ShellUtils.runCommand(
                 context,
-                "pm unsuspend --user 0 $packageName",
+                "pm unsuspend --user 0 ${ShellUtils.quoteArg(packageName)}",
                 featureName = context.getString(R.string.feat_freeze_title),
             )
             true
@@ -584,8 +621,8 @@ object FreezeManager {
 
         val cmd =
             when (newState) {
-                COMPONENT_ENABLED_STATE_DISABLED_USER -> "pm disable-user --user 0 $packageName"
-                COMPONENT_ENABLED_STATE_ENABLED -> "pm enable $packageName"
+                COMPONENT_ENABLED_STATE_DISABLED_USER -> "pm disable-user --user 0 ${ShellUtils.quoteArg(packageName)}"
+                COMPONENT_ENABLED_STATE_ENABLED -> "pm enable ${ShellUtils.quoteArg(packageName)}"
                 else -> return false
             }
 

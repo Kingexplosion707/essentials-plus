@@ -1,13 +1,16 @@
 package com.sameerasw.essentials.ui.features.display.sheets
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,10 +22,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.island.model.IslandPriorityEntries
 import com.sameerasw.essentials.island.remote.ProviderTrustStore
+import com.sameerasw.essentials.island.remote.RemoteProviderOptions
 import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.features.display.ProviderAppIcon
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.HapticUtil
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,11 +43,13 @@ fun IslandAppOptionsBottomSheet(
     val context = LocalContext.current
     val view = LocalView.current
     val store = remember { ProviderTrustStore(SettingsRepository(context)) }
-    var launcherOnly by remember { mutableStateOf(packageName in store.launcherOnly()) }
-    var hideWhenLocked by remember { mutableStateOf(packageName in store.hideWhenLocked()) }
     var showOnUpdate by remember { mutableStateOf(packageName in store.showOnUpdate()) }
+    var chip by remember { mutableStateOf(packageName in store.chipped()) }
+    var attachments by remember { mutableStateOf(packageName !in store.attachmentsBlocked()) }
+    val providerOptions by RemoteProviderOptions.options.collectAsState()
+    val ownOptions = providerOptions[packageName].orEmpty()
 
-    EssentialsBottomSheet(onDismissRequest = onDismissRequest) {
+    EssentialsBottomSheet(onDismissRequest = onDismissRequest, scrollState = rememberScrollState()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -54,27 +64,9 @@ fun IslandAppOptionsBottomSheet(
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
             )
 
+            IslandVisibilityOptions(IslandPriorityEntries.providerId(packageName), showChip = false)
+
             RoundedCardContainer(spacing = 2.dp, cornerRadius = 24.dp) {
-                IconToggleItem(
-                    iconRes = R.drawable.rounded_home_24,
-                    title = stringResource(R.string.island_launcher_only_title),
-                    isChecked = launcherOnly,
-                    onCheckedChange = {
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        launcherOnly = it
-                        store.setLauncherOnly(packageName, it)
-                    },
-                )
-                IconToggleItem(
-                    iconRes = R.drawable.rounded_lock_24,
-                    title = stringResource(R.string.island_hide_when_locked_title),
-                    isChecked = hideWhenLocked,
-                    onCheckedChange = {
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        hideWhenLocked = it
-                        store.setHideWhenLocked(packageName, it)
-                    },
-                )
                 IconToggleItem(
                     iconRes = R.drawable.rounded_sync_24,
                     title = stringResource(R.string.island_show_on_update_title),
@@ -84,7 +76,48 @@ fun IslandAppOptionsBottomSheet(
                         showOnUpdate = it
                         store.setShowOnUpdate(packageName, it)
                     },
+                    modifier = Modifier.highlight("island_app_options_island_show_on_update_title"),
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    IconToggleItem(
+                        iconRes = R.drawable.rounded_link_24,
+                        modifier = Modifier.whatsNewSetting("island_provider_attachments", "Island").highlight("island_app_options_island_provider_attachments_title"),
+                        title = stringResource(R.string.island_provider_attachments_title),
+                        isChecked = attachments,
+                        onCheckedChange = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            attachments = it
+                            store.setAttachmentsBlocked(packageName, !it)
+                        },
+                    )
+                }
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_palette_24,
+                    title = stringResource(R.string.island_provider_chip_title),
+                    isChecked = chip,
+                    onCheckedChange = {
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        chip = it
+                        store.setChip(packageName, it)
+                    },
+                    modifier = Modifier.highlight("island_app_options_island_provider_chip_title"),
+                )
+            }
+
+            if (ownOptions.isNotEmpty()) {
+                RoundedCardContainer(spacing = 2.dp, cornerRadius = 24.dp) {
+                    ownOptions.forEach { option ->
+                        IconToggleItem(
+                            leadingIcon = ProviderAppIcon(packageName),
+                            title = option.title,
+                            isChecked = option.checked,
+                            onCheckedChange = {
+                                HapticUtil.performVirtualKeyHaptic(view)
+                                RemoteProviderOptions.change(packageName, option.key, it)
+                            },
+                        )
+                    }
+                }
             }
         }
     }

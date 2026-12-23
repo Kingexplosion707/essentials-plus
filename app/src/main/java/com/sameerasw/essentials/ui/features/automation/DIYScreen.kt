@@ -9,7 +9,9 @@
 
 package com.sameerasw.essentials.ui.composables
 
+import com.sameerasw.essentials.ui.core.sheets.WhatIsThisButton
 import com.sameerasw.essentials.translation.TranslatableText
+import com.sameerasw.essentials.ui.modifiers.appMarquee
 import com.sameerasw.essentials.ui.navigation.LocalOpenAutomationId
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
@@ -23,7 +25,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,10 +63,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import android.content.Context
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.DIYTabs
 import com.sameerasw.essentials.domain.diy.Automation
 import com.sameerasw.essentials.ui.activities.AutomationEditorActivity
 import com.sameerasw.essentials.ui.components.diy.AutomationItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
+import com.sameerasw.essentials.ui.core.sheets.AutomationShareSheet
 import com.sameerasw.essentials.ui.core.sheets.NewAutomationSheet
 import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
 import com.sameerasw.essentials.utils.HapticUtil
@@ -79,6 +82,8 @@ fun DIYScreen(
     showNewAutomationSheet: Boolean = false,
     onDismissNewAutomationSheet: () -> Unit = {},
     onNewAutomationClick: (() -> Unit)? = null,
+    onHelpClick: (() -> Unit)? = null,
+    tabNameInToolbar: Boolean = false,
 ) {
     val context = LocalContext.current
     val automations by viewModel.automations.collectAsState()
@@ -87,6 +92,7 @@ fun DIYScreen(
     var showGenAIPill by remember { mutableStateOf(false) }
     val genAIState by viewModel.genAIState.collectAsState()
 
+    var shareTarget by remember { mutableStateOf<Automation?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
 
@@ -174,6 +180,7 @@ fun DIYScreen(
                         onTest = {
                             viewModel.testAutomation(automation)
                         },
+                        onShare = { shareTarget = automation },
                         selectionMode = selectionMode,
                         selected = automation.id in selectedIds,
                         isOpen = automation.id == LocalOpenAutomationId.current,
@@ -204,9 +211,10 @@ fun DIYScreen(
                     item {
                         Column {
                             PullTitleHeader(
-                                title = stringResource(R.string.tab_diy),
+                                title = stringResource(if (tabNameInToolbar) R.string.automation_channel_name else R.string.tab_diy),
                                 state = headerState,
-                                caption = stringResource(R.string.diy_header_caption),
+                                caption = if (tabNameInToolbar) null else stringResource(R.string.diy_header_caption),
+                                tab = DIYTabs.DIY,
                             )
                             AnimatedVisibility(
                                 visible = selectionMode,
@@ -331,8 +339,16 @@ fun DIYScreen(
                             }
                         }
                     }
+
+                    onHelpClick?.let { help ->
+                        item { WhatIsThisButton(onClick = help, modifier = Modifier.padding(top = 8.dp)) }
+                    }
                 }
             }
+        }
+
+        shareTarget?.let { target ->
+            AutomationShareSheet(automation = target, onDismissRequest = { shareTarget = null })
         }
 
         if (showNewAutomationSheet) {
@@ -410,7 +426,7 @@ private fun SelectionActionButton(
         Text(
             text = text,
             maxLines = 1,
-            modifier = Modifier.basicMarquee(),
+            modifier = Modifier.appMarquee(),
         )
     }
     if (outlined) {

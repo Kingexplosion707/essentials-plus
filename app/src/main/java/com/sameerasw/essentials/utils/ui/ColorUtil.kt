@@ -9,8 +9,13 @@
 
 package com.sameerasw.essentials.utils
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import com.sameerasw.essentials.ui.theme.LocalUiDesign
+import com.sameerasw.essentials.ui.theme.UiDesign
 import kotlin.math.abs
 
 object ColorUtil {
@@ -66,4 +71,26 @@ object ColorUtil {
         val baseColor = getPastelColorFor(key)
         return toRichColor(baseColor)
     }
+
+    fun getAppIconColorFor(key: Any): Color {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(getPastelColorFor(key).toArgb(), hsv)
+        hsv[1] = 0.78f
+        hsv[2] = 0.88f
+        var color = android.graphics.Color.HSVToColor(hsv)
+        // Ensure white icon foregrounds maintain >= 3.0:1 WCAG contrast on bright hues.
+        while (hsv[2] > 0.25f && ColorUtils.calculateContrast(android.graphics.Color.WHITE, color) < 3.0) {
+            hsv[2] = (hsv[2] - 0.04f).coerceAtLeast(0.25f)
+            color = android.graphics.Color.HSVToColor(hsv)
+        }
+        return Color(color)
+    }
+
+    @Composable
+    fun iconContainerColor(key: Any): Color =
+        if (LocalUiDesign.current == UiDesign.ONE_UI) Color.Transparent else getPastelColorFor(key)
+
+    @Composable
+    fun iconTintColor(key: Any): Color =
+        if (LocalUiDesign.current == UiDesign.ONE_UI) MaterialTheme.colorScheme.onSurface else getVibrantColorFor(key)
 }

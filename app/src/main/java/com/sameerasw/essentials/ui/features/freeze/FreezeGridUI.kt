@@ -9,10 +9,21 @@
 
 package com.sameerasw.essentials.ui.composables
 
+import com.sameerasw.essentials.ui.core.sheets.AppSelectionSheet
+import com.sameerasw.essentials.ui.core.sheets.WhatIsThisButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.components.rememberPullTitleHeaderState
@@ -44,7 +55,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -56,8 +71,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,12 +82,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -87,7 +106,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.DIYTabs
 import com.sameerasw.essentials.domain.model.NotificationApp
+import com.sameerasw.essentials.ui.components.menus.AppSortChip
+import com.sameerasw.essentials.ui.components.menus.rememberAppComparator
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenu
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
 import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
@@ -95,6 +117,9 @@ import com.sameerasw.essentials.ui.state.LocalMenuStateManager
 import com.sameerasw.essentials.utils.ColorUtil
 import com.sameerasw.essentials.utils.FreezeManager
 import com.sameerasw.essentials.utils.HapticUtil
+import com.sameerasw.essentials.utils.ShellUtils
+import com.sameerasw.essentials.utils.PermissionUIHelper
+import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
 import com.sameerasw.essentials.utils.ShortcutUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +137,8 @@ fun FreezeGridUI(
     onSettingsClick: (() -> Unit)? = null,
     searchQuery: String = "",
     searchSubmitSignal: Int = 0,
+    onHelpClick: (() -> Unit)? = null,
+    tabNameInToolbar: Boolean = false,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -129,11 +156,18 @@ fun FreezeGridUI(
     val freezeAppTagMap by viewModel.freezeAppTagMap
     val isTagColorCodedEnabled by viewModel.isFreezeTagColorCodedEnabled
 
-    var selectedTagId by rememberSaveable { mutableStateOf<String?>(null) }
+    val saveLastSelection by viewModel.isFreezeSaveLastSelection
+    var localTagId by rememberSaveable { mutableStateOf<String?>(null) }
+    val savedTagId by viewModel.freezeSelectedTagId
+    val selectedTagId = (if (saveLastSelection) savedTagId else localTagId)?.takeIf { id -> freezeTags.any { it.id == id } }
+
+    val freezeSort by viewModel.freezeSort
+    val appComparator = rememberAppComparator(pickedApps, freezeSort)
+    val sortedApps = remember(pickedApps, appComparator) { pickedApps.sortedWith(appComparator) }
 
     val filteredApps =
-        remember(pickedApps, searchQuery, selectedTagId, freezeAppTagMap) {
-            var list = pickedApps
+        remember(sortedApps, searchQuery, selectedTagId, freezeAppTagMap) {
+            var list = sortedApps
             val filterTagId = selectedTagId
             if (!filterTagId.isNullOrEmpty()) {
                 list =
@@ -152,26 +186,53 @@ fun FreezeGridUI(
             list
         }
 
+    val tagFilterPackages =
+        remember(pickedApps, selectedTagId, freezeAppTagMap) {
+            val filterTagId = selectedTagId
+            if (filterTagId.isNullOrEmpty()) {
+                null
+            } else {
+                pickedApps
+                    .filter { freezeAppTagMap[it.packageName]?.contains(filterTagId) == true }
+                    .map { it.packageName }
+                    .toSet()
+            }
+        }
+
     val bestMatch =
         remember(searchQuery, filteredApps) {
             if (searchQuery.isNotBlank() && filteredApps.isNotEmpty()) filteredApps.first() else null
         }
 
+    var showShellPermissionSheet by remember { mutableStateOf(false) }
+
+    fun ensureShellPermission(): Boolean {
+        if (ShellUtils.isAvailable(context) && !ShellUtils.hasPermission(context)) {
+            showShellPermissionSheet = true
+            return false
+        }
+        return true
+    }
+
     LaunchedEffect(searchSubmitSignal) {
         if (searchSubmitSignal > 0) {
             bestMatch?.let { app ->
                 HapticUtil.performVirtualKeyHaptic(view)
-                viewModel.launchAndUnfreezeApp(context, app.packageName)
-                onAppLaunched?.invoke()
+                if (frozenStates[app.packageName] != true || ensureShellPermission()) {
+                    viewModel.launchAndUnfreezeApp(context, app.packageName)
+                    onAppLaunched?.invoke()
+                }
             }
         }
     }
 
-    // Refresh frozen states when active
+    var resumeCount by remember { mutableIntStateOf(0) }
+
     DisposableEffect(lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
+                    resumeCount++
                     viewModel.check(context)
                     viewModel.refreshFreezePickedApps(context)
                 }
@@ -182,20 +243,31 @@ fun FreezeGridUI(
         }
     }
 
-    LaunchedEffect(pickedApps) {
-        withContext(Dispatchers.IO) {
+    LaunchedEffect(pickedApps, resumeCount) {
+        val states =
+            withContext(Dispatchers.IO) {
+                pickedApps.associate { app ->
+                    app.packageName to FreezeManager.isAppFrozen(context, app.packageName)
+                }
+            }
+        states.forEach { (pkg, frozen) ->
+            if (frozenStates[pkg] != frozen) frozenStates[pkg] = frozen
+        }
+    }
+
+    val runBulk: ((Set<String>?) -> Unit) -> Unit = { action ->
+        if (ensureShellPermission()) scope.launch(Dispatchers.IO) {
+            action(tagFilterPackages)
             val states =
                 pickedApps.associate { app ->
                     app.packageName to FreezeManager.isAppFrozen(context, app.packageName)
                 }
-            // Batch update on Main thread
-            withContext(Dispatchers.Main) {
-                frozenStates.putAll(states)
-            }
+            withContext(Dispatchers.Main) { frozenStates.putAll(states) }
         }
     }
 
     var appForTagAssignment by remember { mutableStateOf<NotificationApp?>(null) }
+    var isAppSelectionSheetOpen by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (isPickedAppsLoading && pickedApps.isEmpty()) {
@@ -237,83 +309,107 @@ fun FreezeGridUI(
                 }
             }
         } else {
-            val scrollState = androidx.compose.foundation.rememberScrollState()
+            val listState = rememberLazyListState()
             val isMotionBlurEnabled by viewModel.isMotionBlurEnabled
             val headerState = rememberPullTitleHeaderState()
-            val frozenCount = pickedApps.count { frozenStates[it.packageName] == true }
+            val frozenCount by remember(pickedApps) {
+                derivedStateOf { pickedApps.count { frozenStates[it.packageName] == true } }
+            }
+            val neverAutoFreezeTagIds =
+                remember(freezeTags) { freezeTags.filter { it.neverAutoFreeze }.mapTo(HashSet()) { it.id } }
+            val tagColors = remember(freezeTags) { freezeTags.associate { it.id to parseTagColor(it.colorHex) } }
+            val gridRows =
+                remember(filteredApps, searchQuery) {
+                    val entries: List<NotificationApp?> =
+                        if (searchQuery.isEmpty()) filteredApps + null else filteredApps
+                    entries.chunked(4)
+                }
 
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .nestedScroll(headerState.nestedScrollConnection)
-                        .scrollMotionBlur(scrollState, enabled = isMotionBlurEnabled)
-                        .verticalScroll(scrollState)
+                        .scrollMotionBlur(listState, enabled = isMotionBlurEnabled)
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { focusManager.clearFocus() })
                         },
+                contentPadding =
+                    PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
             ) {
-                Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
+                item(key = "header") {
+                    PullTitleHeader(
+                        title =
+                            if (tabNameInToolbar) {
+                                stringResource(R.string.freeze_header_caption, frozenCount, pickedApps.size)
+                            } else {
+                                stringResource(R.string.tab_freeze)
+                            },
+                        state = headerState,
+                        caption = if (tabNameInToolbar) null else stringResource(R.string.freeze_header_caption, frozenCount, pickedApps.size),
+                        tab = DIYTabs.FREEZE,
+                    )
+                }
 
-                PullTitleHeader(
-                    title = stringResource(R.string.tab_freeze),
-                    state = headerState,
-                    caption = stringResource(R.string.freeze_header_caption, frozenCount, pickedApps.size),
-                )
-
-                SubcomposeLayout(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) { constraints ->
-                    val actions: @Composable (Boolean) -> Unit = { showLabels ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FreezeSplitButton(
-                                iconRes = R.drawable.rounded_mode_cool_24,
-                                text = stringResource(R.string.action_freeze),
-                                menuText = stringResource(R.string.action_freeze_all),
-                                onClick = { viewModel.freezeAllAuto(context) },
-                                onMenuClick = { viewModel.freezeAllManual(context) },
-                                showLabel = showLabels,
-                            )
-                            FreezeSplitButton(
-                                iconRes = R.drawable.rounded_mode_cool_off_24,
-                                text = stringResource(R.string.action_unfreeze),
-                                menuText = stringResource(R.string.action_unfreeze_all),
-                                onClick = { viewModel.unfreezeAllAuto(context) },
-                                onMenuClick = { viewModel.unfreezeAllManual(context) },
-                                showLabel = showLabels,
-                            )
-                            if (onSettingsClick != null) {
-                                FilledTonalIconButton(
-                                    onClick = {
-                                        HapticUtil.performVirtualKeyHaptic(view)
-                                        onSettingsClick()
-                                    },
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.rounded_settings_24),
-                                        contentDescription = stringResource(R.string.label_settings),
-                                    )
+                item(key = "actions") {
+                    SubcomposeLayout(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) { constraints ->
+                        val actions: @Composable (Boolean) -> Unit = { showLabels ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FreezeSplitButton(
+                                    iconRes = R.drawable.rounded_mode_cool_24,
+                                    text = stringResource(R.string.action_freeze),
+                                    menuText = stringResource(R.string.action_freeze_all),
+                                    onClick = { runBulk { FreezeManager.freezeAll(context, it) } },
+                                    onMenuClick = { runBulk { FreezeManager.freezeAllManual(context, it) } },
+                                    showLabel = showLabels,
+                                )
+                                FreezeSplitButton(
+                                    iconRes = R.drawable.rounded_mode_cool_off_24,
+                                    text = stringResource(R.string.action_unfreeze),
+                                    menuText = stringResource(R.string.action_unfreeze_all),
+                                    onClick = { runBulk { FreezeManager.unfreezeAll(context, it) } },
+                                    onMenuClick = { runBulk { FreezeManager.unfreezeAllManual(context, it) } },
+                                    showLabel = showLabels,
+                                )
+                                if (onSettingsClick != null) {
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            HapticUtil.performVirtualKeyHaptic(view)
+                                            onSettingsClick()
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.rounded_settings_24),
+                                            contentDescription = stringResource(R.string.label_settings),
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
-                    val full = subcompose("full") { actions(true) }.first().measure(loose)
-                    val row = if (full.width <= constraints.maxWidth) full
-                    else subcompose("compact") { actions(false) }.first().measure(loose)
-                    val width = constraints.maxWidth
-                    layout(width, row.height) {
-                        row.place(((width - row.width) / 2).coerceAtLeast(0), 0)
+                        val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+                        val full = subcompose("full") { actions(true) }.first().measure(loose)
+                        val row = if (full.width <= constraints.maxWidth) full
+                        else subcompose("compact") { actions(false) }.first().measure(loose)
+                        val width = constraints.maxWidth
+                        layout(width, row.height) {
+                            row.place(((width - row.width) / 2).coerceAtLeast(0), 0)
+                        }
                     }
                 }
 
-                if (freezeTags.isNotEmpty()) {
-                    androidx.compose.foundation.lazy.LazyRow(
+                item(key = "tags") {
+                    LazyRow(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -321,29 +417,24 @@ fun FreezeGridUI(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(freezeTags.size) { index ->
-                            val tag = freezeTags[index]
+                        item(key = "sort") {
+                            AppSortChip(selected = freezeSort, onSelect = { viewModel.setFreezeSort(it) }, sorts = com.sameerasw.essentials.domain.model.AppSort.entries)
+                        }
+                        items(freezeTags) { tag ->
                             val isSelected = selectedTagId == tag.id
-                            val color =
-                                try {
-                                    Color(android.graphics.Color.parseColor(tag.colorHex))
-                                } catch (e: Exception) {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                            val color = tagColors[tag.id] ?: MaterialTheme.colorScheme.primary
                             val iconResId =
-                                context.resources.getIdentifier(
-                                    tag.iconName,
-                                    "drawable",
-                                    context.packageName,
-                                )
-
+                                remember(tag.iconName) {
+                                    context.resources.getIdentifier(tag.iconName, "drawable", context.packageName)
+                                }
                             val richColor = remember(color) { ColorUtil.toRichColor(color) }
 
                             androidx.compose.material3.FilterChip(
                                 selected = isSelected,
                                 onClick = {
                                     HapticUtil.performVirtualKeyHaptic(view)
-                                    selectedTagId = if (isSelected) null else tag.id
+                                    val next = if (isSelected) null else tag.id
+                                    if (saveLastSelection) viewModel.setFreezeSelectedTag(next) else localTagId = next
                                 },
                                 label = { Text(tag.name) },
                                 shape = if (isSelected) CircleShape else androidx.compose.material3.FilterChipDefaults.shape,
@@ -371,21 +462,15 @@ fun FreezeGridUI(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                item(key = "grid_gap") { Spacer(modifier = Modifier.height(16.dp)) }
 
-                // App Grid Items
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (filteredApps.isEmpty() && searchQuery.isNotEmpty()) {
+                if (filteredApps.isEmpty() && searchQuery.isNotEmpty()) {
+                    item(key = "no_results") {
                         Column(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
                                     .padding(vertical = 32.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -403,118 +488,141 @@ fun FreezeGridUI(
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
-                    } else {
-                        val chunkedApps = filteredApps.chunked(4)
-                        Column(
+                    }
+                } else {
+                    itemsIndexed(
+                        items = gridRows,
+                        contentType = { _, _ -> "grid_row" },
+                    ) { index, rowApps ->
+                        Row(
                             modifier =
                                 Modifier
-                                    .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(top = if (index > 0) 4.dp else 0.dp)
+                                    .then(if (null in rowApps) Modifier.height(IntrinsicSize.Min) else Modifier),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            chunkedApps.forEach { rowApps ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    rowApps.forEach { app ->
-                                        val appTagIds =
-                                            freezeAppTagMap[app.packageName] ?: emptyList()
-                                        val neverAutoFreezeTagIds =
-                                            freezeTags
-                                                .filter { it.neverAutoFreeze }
-                                                .map { it.id }
-                                                .toSet()
-                                        val isLockedByTag =
-                                            appTagIds.any { neverAutoFreezeTagIds.contains(it) }
-
-                                        val tagColor =
-                                            if (isTagColorCodedEnabled) {
-                                                appTagIds.firstOrNull()?.let { firstTagId ->
-                                                    freezeTags.find { it.id == firstTagId }?.colorHex?.let { colorHex ->
-                                                        try {
-                                                            Color(
-                                                                android.graphics.Color.parseColor(
-                                                                    colorHex,
-                                                                ),
-                                                            )
-                                                        } catch (e: Exception) {
-                                                            null
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                null
-                                            }
-
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            AppGridItem(
-                                                app = app,
-                                                isFrozen = frozenStates[app.packageName] ?: false,
-                                                isAutoFreezeEnabled = app.isEnabled,
-                                                isLockedByTag = isLockedByTag,
-                                                tagColor = tagColor,
-                                                isHighlighted = (app == bestMatch && searchQuery.isNotEmpty()),
-                                                menuState = menuState,
-                                                onClick = {
-                                                    HapticUtil.performVirtualKeyHaptic(view)
-                                                    viewModel.launchAndUnfreezeApp(
-                                                        context,
-                                                        app.packageName,
-                                                    )
-                                                    onAppLaunched?.invoke()
-                                                },
-                                                onToggleFreeze = {
-                                                    scope.launch(Dispatchers.IO) {
-                                                        val isCurrentlyFrozen =
-                                                            frozenStates[app.packageName] ?: false
-                                                        if (isCurrentlyFrozen) {
-                                                            FreezeManager.unfreezeApp(
-                                                                context,
-                                                                app.packageName,
-                                                            )
-                                                        } else {
-                                                            FreezeManager.freezeApp(
-                                                                context,
-                                                                app.packageName,
-                                                            )
-                                                        }
-                                                        withContext(Dispatchers.Main) {
-                                                            frozenStates[app.packageName] =
-                                                                !isCurrentlyFrozen
-                                                        }
-                                                    }
-                                                },
-                                                onToggleAutoFreeze = { isAutoFreeze ->
-                                                    viewModel.updateFreezeAppAutoFreeze(
-                                                        context,
-                                                        app.packageName,
-                                                        isAutoFreeze,
-                                                    )
-                                                },
-                                                onAssignTags = {
-                                                    appForTagAssignment = app
-                                                },
-                                                onRemove = {
-                                                    viewModel.updateFreezeAppEnabled(
-                                                        context,
-                                                        app.packageName,
-                                                        false,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-                                    repeat(4 - rowApps.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                            rowApps.forEach { app ->
+                                if (app == null) {
+                                    AddAppsGridItem(
+                                        onClick = {
+                                            HapticUtil.performVirtualKeyHaptic(view)
+                                            isAppSelectionSheetOpen = true
+                                        },
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                    )
+                                    return@forEach
                                 }
+                                val appTagIds = freezeAppTagMap[app.packageName] ?: emptyList()
+                                val isLockedByTag = appTagIds.any { it in neverAutoFreezeTagIds }
+                                val tagColor =
+                                    if (isTagColorCodedEnabled) appTagIds.firstOrNull()?.let { tagColors[it] } else null
+
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AppGridItem(
+                                        app = app,
+                                        isFrozen = frozenStates[app.packageName] ?: false,
+                                        isAutoFreezeEnabled = app.isEnabled,
+                                        isLockedByTag = isLockedByTag,
+                                        tagColor = tagColor,
+                                        isHighlighted = (app == bestMatch && searchQuery.isNotEmpty()),
+                                        menuState = menuState,
+                                        onClick = {
+                                            HapticUtil.performVirtualKeyHaptic(view)
+                                            if (frozenStates[app.packageName] != true || ensureShellPermission()) {
+                                                viewModel.launchAndUnfreezeApp(
+                                                    context,
+                                                    app.packageName,
+                                                )
+                                                onAppLaunched?.invoke()
+                                            }
+                                        },
+                                        onToggleFreeze = {
+                                            if (ensureShellPermission()) scope.launch(Dispatchers.IO) {
+                                                val isCurrentlyFrozen =
+                                                    frozenStates[app.packageName] ?: false
+                                                if (isCurrentlyFrozen) {
+                                                    FreezeManager.unfreezeApp(
+                                                        context,
+                                                        app.packageName,
+                                                    )
+                                                } else {
+                                                    FreezeManager.freezeApp(
+                                                        context,
+                                                        app.packageName,
+                                                    )
+                                                }
+                                                withContext(Dispatchers.Main) {
+                                                    frozenStates[app.packageName] =
+                                                        !isCurrentlyFrozen
+                                                }
+                                            }
+                                        },
+                                        onToggleAutoFreeze = { isAutoFreeze ->
+                                            viewModel.updateFreezeAppAutoFreeze(
+                                                context,
+                                                app.packageName,
+                                                isAutoFreeze,
+                                            )
+                                        },
+                                        onAssignTags = {
+                                            appForTagAssignment = app
+                                        },
+                                        onRemove = {
+                                            viewModel.updateFreezeAppEnabled(
+                                                context,
+                                                app.packageName,
+                                                false,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            repeat(4 - rowApps.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(contentPadding.calculateBottomPadding()))
+                onHelpClick?.let { onHelp ->
+                    item(key = "help") {
+                        WhatIsThisButton(onClick = onHelp, modifier = Modifier.padding(top = 24.dp))
+                    }
+                }
             }
+        }
+
+        if (isAppSelectionSheetOpen) {
+            AppSelectionSheet(
+                restrictSystemApps = !viewModel.isEnableUnsupportedFeatures.value,
+                showInvertSelection = false,
+                hideSystemAppsByDefault = true,
+                onDismissRequest = { isAppSelectionSheetOpen = false },
+                onLoadApps = { viewModel.loadFreezeSelectedApps(it) },
+                onSaveApps = { ctx, apps -> viewModel.saveFreezeSelectedApps(ctx, apps) },
+                onAppToggle = { ctx, pkg, enabled -> viewModel.updateFreezeAppEnabled(ctx, pkg, enabled) },
+            )
+        }
+
+        if (showShellPermissionSheet) {
+            PermissionsBottomSheet(
+                onDismissRequest = {
+                    showShellPermissionSheet = false
+                    viewModel.check(context)
+                },
+                featureTitle = R.string.feat_freeze_title,
+                permissions =
+                    PermissionUIHelper.getPermissionItems(
+                        listOf(if (ShellUtils.isRootEnabled(context)) "ROOT" else "SHIZUKU"),
+                        context,
+                        viewModel,
+                    ),
+            )
         }
 
         appForTagAssignment?.let { targetApp ->
@@ -531,7 +639,48 @@ fun FreezeGridUI(
     }
 }
 
+private fun parseTagColor(colorHex: String?): Color? =
+    try {
+        colorHex?.let { Color(android.graphics.Color.parseColor(it)) }
+    } catch (e: Exception) {
+        null
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AddAppsGridItem(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val outline = MaterialTheme.colorScheme.outline
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(16.dp))
+                .drawBehind {
+                    val stroke = 1.5.dp.toPx()
+                    drawRoundRect(
+                        color = outline,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(16.dp.toPx() - stroke / 2),
+                        style =
+                            Stroke(
+                                width = stroke,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                            ),
+                    )
+                }.clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.rounded_add_24),
+            contentDescription = stringResource(R.string.action_add),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 fun AppGridItem(
     app: NotificationApp,
@@ -552,12 +701,12 @@ fun AppGridItem(
     var showMenu by remember { mutableStateOf(false) }
 
     val isBlurred = menuState.activeId != null && menuState.activeId != app.packageName
-    val blurRadius by animateDpAsState(
+    val blurRadius = animateDpAsState(
         targetValue = if (isBlurred) 10.dp else 0.dp,
         animationSpec = tween(durationMillis = 500),
         label = "blur",
     )
-    val alpha by animateFloatAsState(
+    val dimAlpha = animateFloatAsState(
         targetValue = if (isBlurred) 0.5f else 1f,
         animationSpec = tween(durationMillis = 500),
         label = "alpha",
@@ -578,7 +727,7 @@ fun AppGridItem(
         }
     }
 
-    val grayscaleMatrix = remember { ColorMatrix().apply { setToSaturation(0.4f) } }
+    val frozenColorFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.4f) }) }
 
     val borderColor by animateColorAsState(
         targetValue = if (isHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -607,8 +756,13 @@ fun AppGridItem(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .alpha(alpha)
-                .blur(blurRadius)
+                .graphicsLayer {
+                    alpha = dimAlpha.value
+                    val radius = blurRadius.value.toPx()
+                    renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                    shape = RectangleShape
+                    clip = true
+                }
                 .combinedClickable(
                     onClick = {
                         HapticUtil.performVirtualKeyHaptic(view)
@@ -638,7 +792,7 @@ fun AppGridItem(
                             .fillMaxSize()
                             .clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Fit,
-                    colorFilter = if (isFrozen) ColorFilter.colorMatrix(grayscaleMatrix) else null,
+                    colorFilter = if (isFrozen) frozenColorFilter else null,
                     alpha = if (isFrozen) 0.6f else 1f,
                 )
 

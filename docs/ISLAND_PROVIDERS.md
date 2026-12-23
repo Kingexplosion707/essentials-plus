@@ -1,6 +1,6 @@
 # Island providers
 
-Any app can put content on the Essentials island without shipping any code into Essentials. Essentials is the **host**: it owns the window, the animations, the gestures, the priority order and every piece of permission UI. A **provider** app only describes what to show and, optionally, draws its own expanded view. Overcast is the reference provider.
+Any app can put content on the Essentials island without shipping any code into Essentials. Essentials is the **host**: it owns the window, the animations, the gestures, the priority order and every piece of permission UI. A **provider** app only describes what to show and, optionally, draws its own expanded view. Overcast is the reference provider; AirSync is a second one that shows the connected Mac.
 
 For how the island itself works, see [ISLAND.md](ISLAND.md).
 
@@ -170,6 +170,41 @@ Requests over the limits are silently dropped.
 
 Provide `briefCards = listOf(BriefCardPayload(...))` in the payload to appear in the Brief overview. A card has a title, subtitle, icon, optional trailing icon and text, and an optional `pageHeightDp`. With a page height, tapping the card opens a page whose surface key is `IslandSurfaceKey.brief(card.key)`; return content for it from `ExpandedContent` the same way as for items.
 
+Set `shape = IslandCardShape.SQUARE` for a half-width square card. Two squares next to each other in your card order share a row, and a lone one keeps to half the width. The user orders each provider's cards in Brief settings and can pick either shape there, so write titles and subtitles that read well in both. Hosts that predate shapes show every card as wide.
+
+Older hosts ignore `shape` and `drawsContent`. `HostInfo.supportsCardShapes` is true on hosts that understand them, if a card only makes sense there.
+
+A card with `onTap` runs that action instead of opening a page. `IslandAction(IslandActionType.OPEN_APP, "your.intent.ACTION")` opens the activity in your package that declares the action; without a target, or on older hosts, your launcher opens.
+
+Set `drawsContent = true` to draw the card yourself. The host only provides a rounded slot (64dp tall when wide, 1:1 when square) and asks for the surface `IslandSurfaceKey.card(key, shape)`; use `isCard`, `cardKey` and `cardShape` to tell it apart in `ExpandedContent`. Keep the background transparent. Taps are handled by the host. The title, subtitle and icons are still shown until your first frame arrives.
+
+### 7. Attachments
+
+An attachment is a small shape that the host draws below another expanded view, joined to it like the queue pill. Only the `IslandAnchor.MEDIA` anchor exists today: the attachment shows under the media player while the user has it expanded.
+
+```kotlin
+attachments = listOf(
+    IslandAttachmentPayload(
+        key = "lyrics",
+        anchor = IslandAnchor.MEDIA,
+        matchTitle = currentTrackTitle,
+        heightDp = 72,
+        beatMs = 500f,
+        beatOffsetMs = 0f,
+        movingLights = true,
+    ),
+)
+```
+
+- `matchTitle` ties the attachment to a track: it only shows when it equals the playing track's title (case and surrounding spaces ignored). Leave it out only for content that is not about the track, such as a prompt to grant access; a title-less attachment shows only when no app has one matching the track.
+- `heightDp` is clamped to 40 to 240. Report the real height with `host.resize` like any surface.
+- `beatMs` (250 to 2000) and `beatOffsetMs` sync the glow to the track's playback position. Leave them out for a slow free-running glow.
+- `movingLights = false` keeps a still accent glow. The lights also stop when the track is paused or power saving is on.
+- The content is a surface with the key `IslandSurfaceKey.attachment(key)`, which is `"attach." + key`. Return it from `ExpandedContent` like an item or Brief page. Check `IslandSurfaceKey.isAttachment(surfaceKey)` and `IslandSurfaceKey.attachmentKey(surfaceKey)` to tell it apart.
+- Only one attachment per anchor is kept from your payload. If several apps match, the one that attached first wins.
+
+The user can turn off **Allow attachments** in your app's options in Island settings, or **Allow app attachments** under Island → Placement to hide them for every app and anchor. Send attachments only when `hostInfo.supportsAttachments` is true; the host ignores them on Android 10 and earlier.
+
 ---
 
 ## Expanded view
@@ -179,7 +214,7 @@ The host asks for a surface with `requestSurface`. `ComposeIslandProviderService
 What to do inside it:
 
 1. **Read the layout from `hostInfoState.value`** (`HostInfo`): `cameraClearancePx` is the space to leave at the top for the camera row, `compactHeightPx` the camera row height, `outsetPx` and `expandedPaddingPx` the paddings, `cornerPx` the corner radius, `accent`, `darkTheme`, `powerSave` (turn effects off when true).
-2. **Draw your own black background and clip to `cornerPx`.** The surface is a hole in the island window, so what you do not draw shows the wallpaper behind it.
+2. **Choose your own background, or leave it transparent.** The surface is composited on top of the island, so a transparent view shows the island's own background with whatever blur and styling the user set. Draw a solid colour only if you want to cover it. Clip to `cornerPx` either way.
 3. **Let the content take its natural height** (`wrapContentHeight(unbounded = true)`) and report it with `host.resize(itemKey, px)` from `onSizeChanged`.
 4. **Add `Modifier.islandSnapshot { host.snapshot(itemKey, it) }`** above the clip and background. The host draws the last snapshot while the island animates, because a surface cannot follow the island's scale, fade and clip.
 5. Make the root clickable and call `host.openApp(itemKey)` if tapping the view should open your app.
@@ -220,11 +255,11 @@ Limits: surface requests only work on Android 11 and later; the surface is never
 Installing a provider is not enough. Nothing flows until the user approves it, and both sides pin each other.
 
 1. **User approval in Essentials.** Island settings, Island apps lists installed providers. Turning one on opens an Essentials bottom sheet with the provider's icon, its description, what a provider can do and its signing key. The provider never draws any approval UI.
-2. **Pairing.** On Allow, Essentials briefly binds the provider and calls `grantHost()`. The provider accepts only a caller whose package is on its allow list (`IslandSchema.ALLOWED_HOSTS`, currently `com.sameerasw.essentials`), stores the grant with Essentials' signing certificate and returns true. Override `onHostGrantRequested(hostPackage)` to refuse.
+2. **Pairing.** On Allow, Essentials briefly binds the provider and calls `grantHost()`. The provider accepts only a caller whose package is on its allow list (`IslandSchema.ALLOWED_HOSTS`, currently `com.sameerasw.essentials` and `com.sameerasw.island`), stores the grant with Essentials' signing certificate and returns true. Override `onHostGrantRequested(hostPackage)` to refuse.
 3. **Pinning.** Essentials stores the provider's signing certificate. Every connect re-checks both: the provider only serves a caller whose package and certificate match its stored grant, and Essentials only binds a provider whose certificate still matches.
 4. **No grant, no data.** Every binder call is checked against the grant, including `attach`, actions and surface requests. If the provider reports it is not authorised, Essentials turns the provider off and stops retrying.
 5. **Revocation.** Turning the provider off in Essentials calls `revokeHost()`. A provider can also revoke from its own settings with `HostGrantStore.revoke(hostPackage)`; Overcast lists approved hosts with a switch for this.
-6. **Sanitising.** Everything a provider sends passes `PayloadValidator`: at most 6 items and 4 Brief cards, keys up to 64 characters, cell text up to 32, line text up to 120, expanded height 80 to 640 dp, icons up to 256 px and 48 of them within 4 MB, unknown tones fall back to `none`. Providers can only open their own app.
+6. **Sanitising.** Everything a provider sends passes `PayloadValidator`: at most 6 items and 4 Brief cards, one attachment per anchor, keys up to 64 characters, cell text up to 32, line text up to 120, expanded height 80 to 640 dp, icons up to 256 px and 48 of them within 4 MB, unknown tones fall back to `none`. Providers can only open their own app.
 7. **No user data leaves.** The host sends only layout and theme values (`HostInfo`): accent, density, island size, whether power saving is on.
 
 The host never executes provider code. The only provider code that runs in Essentials' window is a surface the provider draws in its own process.
@@ -239,9 +274,26 @@ An approved provider is added automatically to the ordered list in Island settin
 
 ## Lifecycle and gotchas
 
+- Several hosts can be attached at once, for example Essentials and the Island app. `onAttached` runs for each one, and everything you send through `IslandHostHandle` reaches all of them. `onHostDetached` runs only when the last one leaves, so restart your publisher in `onAttached` instead of starting a second one. Builds with an older SDK serve only the last host.
+- `HostInfo.growDirection` is 0 for a centred camera, 1 when it is on the left and -1 on the right. Leave `cameraSlotWidthPx` free there if you draw in the camera row.
 - The service is bound when the island starts and unbound when it stops. Rebinds after process death use exponential backoff from 2 s to 60 s.
 - After `onHostDetached` clear anything tied to the host; after the next `onAttached` publish again.
 - Item and cell keys must be unique. Cell keys share a namespace with the other items on the island, so prefix them with your item key.
 - Alerts that should interrupt use `priorityOverride` plus a `peek`; remember the 10 s peek limit.
 - Test with the Essentials debug build and a provider build signed with a key you keep; a different key after pairing makes Essentials turn the provider off until the user approves it again.
 - A reference implementation is in the Overcast repository: `weather/island/WeatherIslandService.kt`, `WeatherIslandPayload.kt` and `WeatherIslandExpanded.kt`.
+- AirSync (`airsync-android`) is a smaller reference: `island/AirSyncIslandService.kt` publishes a device item (compact icon and battery, a line, an expanded view with actions) and keeps it available while disconnected so the expanded view can offer Reconnect. In the Brief, the Mac device tile opens that expanded view.
+
+---
+
+## Getting listed in Essentials
+
+Island settings shows a row for every app in `KnownProviders` that is not installed yet, so users can discover it and jump to the Play Store. Installed providers appear in the normal list instead.
+
+To be listed, open a [Feature Request](https://github.com/sameerasw/essentials/issues/new?template=feature_request.yml) titled `[Provider]: <app name>` with:
+
+- The package name and a public install link.
+- A build that pairs and publishes against the current SDK, tested with the Essentials debug build.
+- Confirmation that the app only publishes what the user can see in its own UI and keeps its signing key stable.
+
+Once the issue is `approved` and assigned, add one `KnownProvider` entry (package, name string, icon drawable, install URL) to `island/remote/KnownProviders.kt` and send a PR.

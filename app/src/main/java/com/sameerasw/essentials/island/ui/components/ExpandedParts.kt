@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,12 +58,11 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun IslandExpandedScope.CameraRow(
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = spec.expandedPadding,
     title: String? = null,
-    titlePadding: Dp = spec.expandedPadding + spec.expandedCorner * 0.35f,
     start: @Composable RowScope.() -> Unit,
     end: @Composable RowScope.() -> Unit = {},
 ) {
+    val horizontalPadding = spec.expandedPadding + spec.expandedCorner * 0.35f
     Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -110,7 +110,7 @@ fun IslandExpandedScope.CameraRow(
             }
         }
         if (!title.isNullOrBlank()) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = titlePadding)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
                 MarqueeText(
                     text = title,
                     style = IslandTextStyles.title.copy(fontSize = 17.sp),
@@ -124,15 +124,15 @@ fun IslandExpandedScope.CameraRow(
 val IslandExpandedScope.cameraClearance: Dp
     get() = spec.expandedOutset + spec.expandedTopPadding + spec.compactHeight + 8.dp
 
-fun Modifier.accentGlow(color: Color, enabled: Boolean, clearTop: Dp): Modifier =
-    if (!enabled) this else drawBehind {
+fun Modifier.accentGlow(color: Color, enabled: Boolean, clearTop: Dp, intensity: Float = 1f): Modifier =
+    if (!enabled || intensity <= 0f) this else drawBehind {
         val top = clearTop.toPx().coerceAtMost(size.height)
         if (size.height - top <= 0f) return@drawBehind
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.55f to color.copy(alpha = 0.25f),
-                1f to color.copy(alpha = 0.51f),
+                0.55f to color.copy(alpha = (0.25f * intensity).coerceAtMost(1f)),
+                1f to color.copy(alpha = (0.51f * intensity).coerceAtMost(1f)),
                 startY = top,
                 endY = size.height,
             ),
@@ -145,6 +145,7 @@ class ConnectedItem(
     val onClick: () -> Unit,
     val container: Color? = null,
     val enabled: Boolean = true,
+    val onLongClick: (() -> Unit)? = null,
     val content: @Composable () -> Unit
 )
 
@@ -175,9 +176,15 @@ fun ConnectedButtonRow(
                     .clip(shape)
                     .alpha(alpha)
                     .background(item.container ?: container)
-                    .clickable(
+                    .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = Color.White),
+                        onLongClick = item.onLongClick?.takeIf { item.enabled }?.let { action ->
+                            {
+                                IslandHaptics.longPress(context)
+                                action()
+                            }
+                        },
                     ) {
                         if (item.enabled) {
                             IslandHaptics.button(context)

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,6 +42,8 @@ import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
 import com.sameerasw.essentials.island.plugins.calendar.CalendarIcons
 import com.sameerasw.essentials.island.plugins.calendar.rememberCalendarIconRes
 import com.sameerasw.essentials.ui.core.pickers.IconGridPicker
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.utils.CalendarEventUtil
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -64,6 +65,7 @@ fun StatusGlanceCalendarOptionsBottomSheet(
     }
 
     val timeframes = listOf(
+        CalendarEventUtil.TIMEFRAME_NOW to stringResource(R.string.status_glance_calendar_event_now),
         "15m" to stringResource(R.string.status_glance_calendar_timeframe_15_mins),
         "30m" to stringResource(R.string.status_glance_calendar_timeframe_30_mins),
         "1h" to stringResource(R.string.status_glance_calendar_timeframe_1_hour),
@@ -76,6 +78,7 @@ fun StatusGlanceCalendarOptionsBottomSheet(
 
     val currentCode = viewModel.statusGlanceCalendarTimeframe.value
     val timeframeMinutes = when (currentCode) {
+        CalendarEventUtil.TIMEFRAME_NOW -> 0
         "15m" -> 15
         "30m" -> 30
         "1h" -> 60
@@ -85,6 +88,7 @@ fun StatusGlanceCalendarOptionsBottomSheet(
         else -> Int.MAX_VALUE
     }
     val settings = remember { SettingsRepository(context) }
+    var iconOnly by remember { mutableStateOf(settings.getBoolean(SettingsRepository.KEY_ISLAND_CALENDAR_ICON_ONLY, false)) }
     var priorityMinutes by remember { mutableIntStateOf(settings.getIslandCalendarPriorityMinutes()) }
     val priorityOptions = listOf(0, 5, 10, 15, 30, 60, 120).filter { it < timeframeMinutes }
     val disabledLabel = stringResource(R.string.island_calendar_priority_disabled)
@@ -98,13 +102,13 @@ fun StatusGlanceCalendarOptionsBottomSheet(
 
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = scrollState,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp)
-                .verticalScroll(scrollState),
+                .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TranslatableText(
@@ -117,21 +121,19 @@ fun StatusGlanceCalendarOptionsBottomSheet(
             if (allowIconEdit) {
                 RoundedCardContainer(spacing = 2.dp, cornerRadius = 24.dp) {
                     IslandPrefToggle(
+                        settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_ICON_ONLY,
+                        iconRes = R.drawable.rounded_visibility_off_24,
+                        title = stringResource(R.string.island_calendar_icon_only_title),
+                        onChanged = { iconOnly = it },
+                    )
+                    IslandPrefToggle(
                         settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_COMPACT_TIME,
                         iconRes = R.drawable.rounded_schedule_24,
                         title = stringResource(R.string.island_calendar_compact_time_title),
+                        enabled = !iconOnly,
                     )
                 }
-                IslandLauncherOnlyToggle(SettingsRepository.KEY_ISLAND_CALENDAR_LAUNCHER_ONLY)
-                if (rememberIslandShowsWhileLocked()) {
-                    RoundedCardContainer(spacing = 2.dp, cornerRadius = 24.dp) {
-                        IslandPrefToggle(
-                            settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_HIDE_LOCKED,
-                            iconRes = R.drawable.rounded_mobile_lock_portrait_24,
-                            title = stringResource(R.string.island_calendar_hide_locked_title),
-                        )
-                    }
-                }
+                IslandVisibilityOptions("calendar")
             }
 
             RoundedCardContainer {
@@ -139,7 +141,7 @@ fun StatusGlanceCalendarOptionsBottomSheet(
                     title = stringResource(R.string.status_glance_calendar_timeframe_title),
                     selectedValue = currentLabel,
                     iconRes = R.drawable.rounded_schedule_24,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().highlight("status_glance_calendar_options_status_glance_calendar_timeframe_title"),
                 ) {
                     timeframes.forEach { (code, label) ->
                         SegmentedDropdownMenuItem(
@@ -151,12 +153,12 @@ fun StatusGlanceCalendarOptionsBottomSheet(
                     }
                 }
 
-                if (allowIconEdit) {
+                if (allowIconEdit && currentCode != CalendarEventUtil.TIMEFRAME_NOW) {
                     ConfigPickerItem(
                         title = stringResource(R.string.island_calendar_priority_title),
                         selectedValue = priorityLabel(priorityMinutes),
                         iconRes = R.drawable.rounded_timer_24,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().highlight("status_glance_calendar_options_island_calendar_priority_title"),
                     ) {
                         priorityOptions.forEach { minutes ->
                             SegmentedDropdownMenuItem(
@@ -178,13 +180,22 @@ fun StatusGlanceCalendarOptionsBottomSheet(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setStatusGlanceCalendarShowAllDay(checked)
                     },
+                    modifier = Modifier.highlight("status_glance_calendar_options_status_glance_calendar_show_all_day_title"),
                 )
 
                 if (allowIconEdit) {
+                    if (currentCode != CalendarEventUtil.TIMEFRAME_NOW) {
+                        IslandPrefToggle(
+                            settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_SHOW_ONGOING,
+                            iconRes = R.drawable.rounded_calendar_today_24,
+                            title = stringResource(R.string.island_calendar_show_ongoing_title),
+                        )
+                    }
                     IslandPrefToggle(
-                        settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_SHOW_ONGOING,
-                        iconRes = R.drawable.rounded_calendar_today_24,
-                        title = stringResource(R.string.island_calendar_show_ongoing_title),
+                        settingKey = SettingsRepository.KEY_ISLAND_CALENDAR_HIDE_NOW,
+                        iconRes = R.drawable.rounded_visibility_off_24,
+                        title = stringResource(R.string.island_calendar_hide_now_title),
+                        enabled = !iconOnly,
                     )
                 }
             }

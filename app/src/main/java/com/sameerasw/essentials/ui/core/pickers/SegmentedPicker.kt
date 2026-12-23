@@ -10,7 +10,6 @@
 package com.sameerasw.essentials.ui.core.pickers
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -46,15 +45,50 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.translation.TranslationManager
 import com.sameerasw.essentials.translation.ui.TranslationBottomSheet
 import com.sameerasw.essentials.translation.ui.TranslationMenuItems
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenu
+import com.sameerasw.essentials.ui.modifiers.appMarquee
 import com.sameerasw.essentials.utils.HapticUtil
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> SegmentedPicker(
+    items: List<T>,
+    selectedItem: T,
+    onItemSelected: (T) -> Unit,
+    labelProvider: (T) -> String,
+    iconProvider: (@Composable (T) -> Unit)? = null,
+    textStyleProvider: ((T) -> androidx.compose.ui.text.TextStyle)? = null,
+    modifier: Modifier = Modifier,
+    cornerShape: CornerSize = MaterialTheme.shapes.extraSmall.bottomEnd,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
+    contentPadding: PaddingValues = PaddingValues(10.dp),
+    title: Any? = null,
+    description: Any? = null,
+) {
+    CopyLinkHost(modifier = modifier) {
+        SegmentedPickerContent(
+            items = items,
+            selectedItem = selectedItem,
+            onItemSelected = onItemSelected,
+            labelProvider = labelProvider,
+            iconProvider = iconProvider,
+            textStyleProvider = textStyleProvider,
+            cornerShape = cornerShape,
+            containerColor = containerColor,
+            contentPadding = contentPadding,
+            title = title,
+            description = description,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun <T> SegmentedPickerContent(
     items: List<T>,
     selectedItem: T,
     onItemSelected: (T) -> Unit,
@@ -148,7 +182,7 @@ fun <T> SegmentedPicker(
                                 label,
                                 fontSize = dimensionResource(R.dimen.font_small).value.sp,
                                 style = customStyle,
-                                modifier = Modifier.basicMarquee(),
+                                modifier = Modifier.appMarquee(),
                                 maxLines = 1,
                             )
                         }

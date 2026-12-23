@@ -1,13 +1,5 @@
 package com.sameerasw.essentials.island.service
 
-import android.os.PowerManager
-import com.sameerasw.essentials.island.state.IslandStillness
-import android.provider.Settings
-import android.os.SystemClock
-import com.sameerasw.essentials.island.plugins.alarm.AlarmPlugin
-import com.sameerasw.essentials.island.plugins.timer.TimerPlugin
-import com.sameerasw.essentials.island.remote.ProviderTrustStore
-import com.sameerasw.essentials.island.plugins.call.CallPlugin
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
@@ -16,94 +8,120 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import android.graphics.Color as AndroidColor
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.sameerasw.essentials.R
+import com.sameerasw.essentials.bridge.ExternalIsland
 import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.island.model.IslandChips
 import com.sameerasw.essentials.island.gestures.CompactGestureController
-import com.sameerasw.essentials.island.gestures.HiddenGestureDetector
 import com.sameerasw.essentials.island.gestures.CompactGestures
-import com.sameerasw.essentials.island.state.IslandUiState
+import com.sameerasw.essentials.island.gestures.HiddenGestureDetector
+import com.sameerasw.essentials.island.model.CompactCell
+import com.sameerasw.essentials.island.model.CompactPlacement
+import com.sameerasw.essentials.island.model.ExpandedContent
+import com.sameerasw.essentials.island.model.IslandItem
 import com.sameerasw.essentials.island.model.IslandPlugin
-import com.sameerasw.essentials.island.model.IslandPriorityEntries
-import com.sameerasw.essentials.translation.TranslatableText
-import com.sameerasw.essentials.utils.StatusBarManager
 import com.sameerasw.essentials.island.model.IslandPluginContext
+import com.sameerasw.essentials.island.model.IslandPriority
+import com.sameerasw.essentials.island.model.IslandPriorityEntries
 import com.sameerasw.essentials.island.model.IslandStage
-import com.sameerasw.essentials.island.plugins.calendar.CalendarPlugin
-import com.sameerasw.essentials.island.plugins.consciousgate.ConsciousGatePlugin
-import com.sameerasw.essentials.island.plugins.flashlight.FlashlightPlugin
-import com.sameerasw.essentials.island.plugins.navigation.NavigationPlugin
-import com.sameerasw.essentials.island.plugins.hotspot.HotspotPlugin
-import com.sameerasw.essentials.island.plugins.network.NetworkPlugin
-import com.sameerasw.essentials.island.plugins.signal.SignalPlugin
-import com.sameerasw.essentials.island.plugins.devices.DevicesPlugin
+import com.sameerasw.essentials.island.model.LineContent
+import com.sameerasw.essentials.island.model.SideBubble
+import com.sameerasw.essentials.island.model.SideBubblePriority
+import com.sameerasw.essentials.island.model.StackIcon
+import com.sameerasw.essentials.island.model.IslandShade
+import com.sameerasw.essentials.island.ui.IslandShadeLayer
+import com.sameerasw.essentials.island.ui.IslandSurfaceBridge
+import androidx.compose.runtime.Composable
+import com.sameerasw.essentials.island.plugins.alarm.AlarmPlugin
 import com.sameerasw.essentials.island.plugins.brief.BriefPlugin
-import com.sameerasw.essentials.island.plugins.progress.ProgressPlugin
-import com.sameerasw.essentials.island.plugins.soundmode.SoundModePlugin
-import com.sameerasw.essentials.island.remote.ProviderPriorities
-import com.sameerasw.essentials.island.remote.RemoteProvidersPlugin
-import com.sameerasw.essentials.island.plugins.travel.TravelPlugin
 import com.sameerasw.essentials.island.plugins.caffeinate.CaffeinatePlugin
+import com.sameerasw.essentials.island.plugins.calendar.CalendarPlugin
+import com.sameerasw.essentials.island.plugins.call.CallPlugin
+import com.sameerasw.essentials.island.plugins.consciousgate.ConsciousGatePlugin
+import com.sameerasw.essentials.island.plugins.devices.DevicesPlugin
+import com.sameerasw.essentials.island.plugins.flashlight.FlashlightPlugin
+import com.sameerasw.essentials.island.plugins.hotspot.HotspotPlugin
+import com.sameerasw.essentials.island.plugins.devicestate.DeviceStatePlugin
 import com.sameerasw.essentials.island.plugins.media.MediaPlugin
+import com.sameerasw.essentials.island.plugins.navigation.NavigationPlugin
+import com.sameerasw.essentials.island.plugins.network.NetworkPlugin
 import com.sameerasw.essentials.island.plugins.notifications.NotificationsPlugin
+import com.sameerasw.essentials.island.plugins.progress.ProgressPlugin
+import com.sameerasw.essentials.island.plugins.signal.SignalPlugin
+import com.sameerasw.essentials.island.plugins.soundmode.SoundModePlugin
+import com.sameerasw.essentials.island.plugins.starlink.StarlinkPlugin
 import com.sameerasw.essentials.island.plugins.timebattery.TimeBatteryPlugin
+import com.sameerasw.essentials.island.plugins.timer.TimerPlugin
+import com.sameerasw.essentials.island.plugins.travel.TravelPlugin
+import com.sameerasw.essentials.island.remote.ProviderPriorities
+import com.sameerasw.essentials.island.remote.ProviderTrustStore
+import com.sameerasw.essentials.island.provider.EssentialsIslandService
+import com.sameerasw.essentials.island.remote.RemoteProvidersPlugin
 import com.sameerasw.essentials.island.state.CameraAnchor
-import com.sameerasw.essentials.island.state.CompactCellWidths
-import com.sameerasw.essentials.island.state.CompactSideLimits
-import com.sameerasw.essentials.utils.StatusBarLayoutUtil
 import com.sameerasw.essentials.island.state.CameraGeometry
 import com.sameerasw.essentials.island.state.Cancellable
+import com.sameerasw.essentials.island.state.CompactCellWidths
+import com.sameerasw.essentials.island.state.CompactSideLimits
 import com.sameerasw.essentials.island.state.DelayScheduler
 import com.sameerasw.essentials.island.state.IslandController
+import com.sameerasw.essentials.island.state.IslandStillness
+import com.sameerasw.essentials.island.state.IslandUiState
 import com.sameerasw.essentials.island.ui.IslandActions
 import com.sameerasw.essentials.island.ui.IslandFontFamily
 import com.sameerasw.essentials.island.ui.IslandLayoutSpec
 import com.sameerasw.essentials.island.ui.IslandMotion
 import com.sameerasw.essentials.island.ui.IslandRoot
 import com.sameerasw.essentials.island.ui.IslandStackOverlap
-import com.sameerasw.essentials.island.model.SideBubble
-import com.sameerasw.essentials.island.model.SideBubblePriority
-import com.sameerasw.essentials.island.model.StackIcon
-import com.sameerasw.essentials.utils.ShellUtils
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
-import com.sameerasw.essentials.R
-import com.sameerasw.essentials.island.model.CompactCell
-import com.sameerasw.essentials.island.model.CompactPlacement
-import com.sameerasw.essentials.island.model.ExpandedContent
-import com.sameerasw.essentials.island.model.IslandItem
-import com.sameerasw.essentials.island.model.IslandPriority
-import com.sameerasw.essentials.island.model.LineContent
 import com.sameerasw.essentials.island.ui.components.IslandIcon
+import com.sameerasw.essentials.translation.TranslatableText
+import com.sameerasw.essentials.utils.OwnAppForeground
+import com.sameerasw.essentials.services.NotificationListener
+import com.sameerasw.essentials.utils.StatusBarLayoutUtil
+import com.sameerasw.essentials.utils.StatusBarManager
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class IslandCoordinator(
     private val service: AccessibilityService,
@@ -111,9 +129,11 @@ class IslandCoordinator(
 
     private val settings by lazy { SettingsRepository(service) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val lockPoll = Runnable { applyVisibilityRules() }
     private val wm by lazy { service.getSystemService(Context.WINDOW_SERVICE) as WindowManager }
     private val keyguardManager by lazy { service.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }
     private val windowHost by lazy { IslandWindowHost(service, wm) }
+    private val shadeWindow by lazy { IslandShadeWindow(service, wm) }
 
     private val controller = IslandController(
         scheduler = DelayScheduler { delayMs, action ->
@@ -138,6 +158,7 @@ class IslandCoordinator(
 
     private fun reloadPriorities() {
         userPriorities = resolvePriorities()
+        applyVisibilityRules()
         latestItems.toMap().forEach { (id, items) -> publishItems(id, items) }
     }
 
@@ -160,6 +181,8 @@ class IslandCoordinator(
         NetworkPlugin(),
         SignalPlugin(),
         HotspotPlugin(),
+        DeviceStatePlugin(),
+        StarlinkPlugin(),
         DevicesPlugin(),
         BriefPlugin(),
     )
@@ -202,21 +225,41 @@ class IslandCoordinator(
 
     private val hiddenGestures = HiddenGestureDetector(
         context = service,
-        gestures = { compactGestures },
-        onTap = { if (settings.isIslandBriefEnabled()) openBrief() },
+        gestures = { if (alwaysGesturesActive()) compactGestures else CompactGestures.None },
+        onTap = { showDismissed() },
         onFeedback = { controller.setFeedbackActive(it) },
     )
 
+    private fun alwaysGesturesActive() =
+        settings.isIslandAlwaysGesturesEnabled() && !(settings.isIslandAlwaysGesturesPortraitOnlyEnabled() && isLandscape)
+
+    private fun gesturesBlockedByOrientation() =
+        settings.isIslandAlwaysGesturesEnabled() && settings.isIslandAlwaysGesturesPortraitOnlyEnabled() && isLandscape
+
     private fun syncGestureHitbox() {
-        windowHost.setAlwaysGestures(running && settings.isIslandAlwaysGesturesEnabled() && !isContentSuppressed)
+        val duoTakesTap = settings.isDuoOnlyWhenIslandDismissed() &&
+            !(settings.isFoldableDevice() && settings.isDuoHiddenInCurrentOrientation())
+        val wanted = alwaysGesturesActive() || (controller.isDismissed && !duoTakesTap && !gesturesBlockedByOrientation())
+        windowHost.setAlwaysGestures(running && wanted && !isContentSuppressed)
     }
 
+    fun showDismissed() {
+        mainHandler.post {
+            if (isContentSuppressed) return@post
+            if (!controller.restoreIsland()) openBriefIfEnabled()
+        }
+    }
+
+    private val rejections = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     private val actions = object : IslandActions {
+        override val rejections: Flow<Unit> get() = this@IslandCoordinator.rejections
         override val compactGestures: CompactGestures get() = this@IslandCoordinator.compactGestures
         override fun onTap(itemKey: String?) = controller.onTap(itemKey)
         override fun onLongPress(itemKey: String?) = controller.onLongPress(itemKey)
         override fun onCollapse() = controller.collapse()
         override fun onDismiss(): Boolean = controller.dismissFocused()
+        override fun onDismissIsland() = controller.dismissIsland()
         override fun onInteraction() {
             pokeStillness()
             controller.onUserInteraction()
@@ -237,6 +280,10 @@ class IslandCoordinator(
         }
 
         override fun onAdvance(): Boolean = controller.advanceFocused()
+
+        override fun onExpandItem(itemKey: String) {
+            controller.expand(itemKey)
+        }
 
         override fun onOpenFocused() {
             controller.state.value.focused?.onOpen?.invoke()
@@ -260,6 +307,7 @@ class IslandCoordinator(
             }
             if (!running) return
             applySuppression()
+            applyVisibilityRules()
             plugins.forEach { it.onScreenStateChanged() }
         }
     }
@@ -283,6 +331,17 @@ class IslandCoordinator(
             windowHost.onStageChanged(stage)
             syncStatusBar()
             reportVisibility(stage != IslandStage.Hidden)
+            (stage == IslandStage.Expanded).let { expanded ->
+                if (expanded != lastExpanded) {
+                    lastExpanded = expanded
+                    onExpandedChanged?.invoke(expanded)
+                }
+            }
+        }
+        controller.onStateChanged = { state ->
+            reportCameraOccupied(state.stage != IslandStage.Hidden && !(state.stage == IslandStage.Compact && state.arrangement.visibleItems.isEmpty()))
+            publishSideLimits()
+            reportDismissed(controller.isDismissed && state.stage == IslandStage.Hidden)
         }
         settings.setIslandPreviewRingEnabled(false)
         settings.setIslandPreviewStage(SettingsRepository.ISLAND_PREVIEW_STAGE_AUTO)
@@ -293,6 +352,28 @@ class IslandCoordinator(
     var onVisibilityChanged: ((Boolean) -> Unit)? = null
     private var lastVisible = false
 
+    var onExpandedChanged: ((Boolean) -> Unit)? = null
+    private var lastExpanded = false
+
+    var onCameraOccupiedChanged: ((Boolean) -> Unit)? = null
+    private var lastCameraOccupied = false
+
+    private fun reportCameraOccupied(occupied: Boolean) {
+        if (occupied == lastCameraOccupied) return
+        lastCameraOccupied = occupied
+        onCameraOccupiedChanged?.invoke(occupied)
+    }
+
+    var onDismissedChanged: ((Boolean) -> Unit)? = null
+    private var lastDismissed = false
+
+    private fun reportDismissed(dismissed: Boolean) {
+        if (dismissed == lastDismissed) return
+        lastDismissed = dismissed
+        syncGestureHitbox()
+        onDismissedChanged?.invoke(dismissed)
+    }
+
     private fun reportVisibility(visible: Boolean) {
         if (visible == lastVisible) return
         lastVisible = visible
@@ -300,12 +381,32 @@ class IslandCoordinator(
     }
 
     fun openBrief() {
-        mainHandler.post { controller.expand(BriefPlugin.ITEM_KEY) }
+        mainHandler.post { expandBrief() }
+    }
+
+    private fun expandBrief() {
+        if (controller.canExpand(BriefPlugin.ITEM_KEY)) controller.expand(BriefPlugin.ITEM_KEY) else rejections.tryEmit(Unit)
+    }
+
+    fun openBriefIfEnabled() {
+        if (settings.isIslandBriefEnabled()) openBrief()
+    }
+
+    fun openHub() {
+        mainHandler.post {
+            val state = controller.state.value
+            val hub = state.items[NotificationsPlugin.ITEM_KEY]?.takeIf { it.expanded != null }
+            when {
+                hub != null -> controller.expand(hub.key)
+                settings.isIslandBriefEnabled() -> expandBrief()
+            }
+        }
     }
 
     fun updateState() {
         mainHandler.post {
-            val shouldRun = settings.isIslandEnabled() && !isWindowSuppressed
+            if (!settings.isIslandEnabled()) controller.restoreIsland()
+            val shouldRun = settings.isIslandEnabled() && !ExternalIsland.active && !isWindowSuppressed
             if (shouldRun) start() else stop(animate = true)
             if (running) {
                 applyConfig()
@@ -350,6 +451,7 @@ class IslandCoordinator(
         if (textInputActive) return
         if (settings.getIslandPreviewStage() == SettingsRepository.ISLAND_PREVIEW_STAGE_EXPANDED) return
         if (controller.state.value.stage != IslandStage.Expanded) return
+        if (controller.state.value.focusedKey?.let(controller.keepExpanded) == true) return
         if (SystemClock.uptimeMillis() - autoExpandedAt < OUTSIDE_DISMISS_GRACE_MS) return
         mainHandler.post { controller.collapse() }
     }
@@ -358,13 +460,24 @@ class IslandCoordinator(
     private val applyForegroundPackage = Runnable {
         val packageName = pendingPackage ?: return@Runnable
         if (isTransientPackage(packageName) || foregroundPackage == packageName) return@Runnable
+        if (isExpandedCardOwner(packageName)) {
+            pendingPackage = null
+            return@Runnable
+        }
         foregroundPackage = packageName
+        IslandShade.close()
         applyOwnerAppHiding()
         onLauncher = packageName in launcherPackages
-        applyLauncherOnly()
+        applyVisibilityRules()
+    }
+
+    private fun isExpandedCardOwner(packageName: String): Boolean {
+        val state = controller.state.value
+        return state.stage == IslandStage.Expanded && state.focusedKey?.startsWith("$packageName:") == true
     }
 
     fun onForegroundPackage(packageName: String) {
+        if (IslandShade.isOpen && packageName == service.packageName) return
         if (pendingPackage == packageName) return
         pendingPackage = packageName
         mainHandler.removeCallbacks(applyForegroundPackage)
@@ -378,6 +491,7 @@ class IslandCoordinator(
             service.packageManager
                 .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
                 .map { it.activityInfo.packageName }
+                .filter { it != service.packageName }
                 .toSet()
         } catch (_: Exception) {
             emptySet()
@@ -387,27 +501,68 @@ class IslandCoordinator(
     private fun isTransientPackage(packageName: String): Boolean =
         packageName == "android" ||
             packageName == "com.android.systemui" ||
-            packageName == service.packageName ||
+            (packageName == service.packageName && !OwnAppForeground.isVisible) ||
             packageName == Settings.Secure.getString(service.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
 
-    private fun applyLauncherOnly() {
-        val sources = LAUNCHER_ONLY_KEYS.filterValues { settings.getBoolean(it, false) }.keys
-        controller.setLauncherState(onLauncher, sources, ProviderTrustStore(settings).launcherOnly())
+    private fun applyVisibilityRules() {
+        val entries = IslandPriorityEntries.entries(ProviderPriorities.entries(service, settings)).map { it.id to it.pluginIds } +
+            (CALLS_ENTRY to setOf("call")) +
+            (BriefPlugin.ITEM_KEY to setOf(BriefPlugin.ITEM_KEY))
+        val launcherModes = HashMap<String, String>()
+        val rotationModes = HashMap<String, String>()
+        val lockModes = HashMap<String, String>()
+        val chipOverrides = HashMap<String, Boolean>()
+        entries.forEach { (entryId, groups) ->
+            val launcher = settings.getIslandLauncherMode(entryId)
+            val rotation = settings.getIslandRotationMode(entryId)
+            val lock = settings.getIslandLockMode(entryId)
+            val chip = settings.getIslandChipOverride(entryId)
+            groups.forEach { group ->
+                if (launcher != SettingsRepository.ISLAND_LAUNCHER_DEFAULT) launcherModes[group] = launcher
+                if (rotation != SettingsRepository.ISLAND_ROTATION_DEFAULT) rotationModes[group] = rotation
+                if (lock != SettingsRepository.ISLAND_LOCK_ALWAYS) lockModes[group] = lock
+                if (chip != null) chipOverrides[group] = chip
+            }
+        }
+        controller.setBubbledSources(IslandChips.bubbleable.filterTo(HashSet()) { settings.isIslandShowInBubble(it) })
+        val briefOnly = if (settings.isIslandBriefEnabled()) {
+            entries.filter { (entryId, _) -> settings.isIslandBriefOnly(entryId) }.flatMapTo(HashSet()) { it.second }
+        } else {
+            HashSet()
+        }
+        controller.setBriefOnlySources(briefOnly)
+        val keyguardLocked = keyguardManager?.isKeyguardLocked == true
+        controller.setVisibilityRules(
+            onLauncher, isLandscape, launcherModes, rotationModes, chipOverrides,
+            locked = isScreenOff || keyguardLocked,
+            lockModes = lockModes,
+            deviceLocked = keyguardLocked && keyguardManager?.isDeviceLocked != false,
+        )
+        mainHandler.removeCallbacks(lockPoll)
+        if (running && keyguardLocked && !isScreenOff && SettingsRepository.ISLAND_LOCK_UNLOCKED_KEYGUARD in lockModes.values) {
+            mainHandler.postDelayed(lockPoll, LOCK_POLL_MS)
+        }
     }
+
 
     private fun applyUpdateOnly() {
         controller.setUpdateOnly(emptySet(), ProviderTrustStore(settings).showOnUpdate(), settings.getIslandPeekDurationMs())
     }
 
     private fun applyOwnerAppHiding() {
-        when {
-            settings.isIslandHideInOwnerAppEnabled() -> controller.setHiddenPackage(foregroundPackage)
-            settings.isIslandHideMediaInOwnerAppEnabled() -> controller.setHiddenPackage(foregroundPackage, setOf(MediaPlugin.ID))
-            else -> controller.setHiddenPackage(null)
+        if (settings.isIslandHideInOwnerAppEnabled()) {
+            controller.setHiddenPackage(foregroundPackage)
+            return
         }
+        val sources = buildSet {
+            if (settings.isIslandHideMediaInOwnerAppEnabled()) add(MediaPlugin.ID)
+            if (settings.isIslandNavigationHideInAppEnabled()) add(NavigationPlugin.ID)
+        }
+        controller.setHiddenPackage(foregroundPackage.takeIf { sources.isNotEmpty() }, sources)
     }
 
     fun updateConsciousGateState() {
+        EssentialsIslandService.refreshConsciousGate()
         mainHandler.post { plugins.filterIsInstance<ConsciousGatePlugin>().forEach { it.refresh() } }
     }
 
@@ -456,7 +611,9 @@ class IslandCoordinator(
         val landscape = service.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (landscape != isLandscape) {
             isLandscape = landscape
+            applyVisibilityRules()
             updateState()
+            syncGestureHitbox()
         } else if (running) {
             applyConfig()
         }
@@ -474,6 +631,7 @@ class IslandCoordinator(
         mainHandler.removeCallbacks(applyForegroundPackage)
         mainHandler.removeCallbacks(applyFullscreen)
         mainHandler.removeCallbacks(applyShadeExpanded)
+        mainHandler.removeCallbacks(lockPoll)
         settings.unregisterOnSharedPreferenceChangeListener(this)
         try {
             service.unregisterReceiver(screenReceiver)
@@ -488,7 +646,7 @@ class IslandCoordinator(
 
     private var attachRetries = 0
     private val attachRetry = Runnable {
-        if (!running && settings.isIslandEnabled() && !isWindowSuppressed) start()
+        if (!running && settings.isIslandEnabled() && !ExternalIsland.active && !isWindowSuppressed) start()
     }
 
     private fun scheduleAttachRetry() {
@@ -501,6 +659,14 @@ class IslandCoordinator(
         mainHandler.postDelayed(attachRetry, ATTACH_RETRY_BASE_MS * attachRetries)
     }
 
+    private val animationScaleObserver = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = syncSystemAnimationScale()
+    }
+
+    private fun syncSystemAnimationScale() {
+        IslandMotion.systemScale = Settings.Global.getFloat(service.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceIn(0.1f, 10f)
+    }
+
     private fun start() {
         pendingStop?.let {
             mainHandler.removeCallbacks(it)
@@ -510,9 +676,10 @@ class IslandCoordinator(
         }
         if (running) return
         running = true
+        service.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationScaleObserver)
         revealing = true
         controller.setSuppressed(true)
-        applyLauncherOnly()
+        applyVisibilityRules()
         applyUpdateOnly()
         val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = newScope
@@ -526,27 +693,20 @@ class IslandCoordinator(
         val geo = geometry ?: return
         windowHost.onOutsideTouch = ::onOutsideTouch
         windowHost.hiddenTouch = hiddenGestures::onTouch
+        IslandShade.onOpenChanged = { open ->
+            windowHost.onShadeOpenChanged()
+            if (open) showShade() else shadeWindow.setInteractive(false)
+        }
         val attached = windowHost.attach(geo) {
             val state by controller.state.collectAsState()
-            val layoutSpec by spec.collectAsState()
-            val revision = colorRevision
-            val colors =
-                remember(revision) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(service) else darkColorScheme()
-                }
-            MaterialTheme(colorScheme = colors, typography = IslandTypography) {
-                val base = LocalDensity.current
-                CompositionLocalProvider(
-                    LocalDensity provides Density(base.density, base.fontScale * layoutSpec.fontScale),
-                ) {
-                    val ring by showRing.collectAsState()
-                    IslandRoot(
-                        state, layoutSpec, actions, windowHost::onTargetBoundsChanged,
-                        registerCollapseAnimator = { controller.collapseAnimator = it },
-                        showCameraRing = ring,
-                        cameraGeometry = geometry,
-                    )
-                }
+            IslandThemed { layoutSpec ->
+                val ring by showRing.collectAsState()
+                IslandRoot(
+                    state, layoutSpec, actions, windowHost::onTargetBoundsChanged,
+                    registerCollapseAnimator = { controller.collapseAnimator = it },
+                    showCameraRing = ring,
+                    cameraGeometry = geometry,
+                )
             }
         }
         // Fails until the accessibility service is connected; onServiceConnected calls updateState() again.
@@ -639,6 +799,7 @@ class IslandCoordinator(
     }
 
     private fun applyPreviewStage() {
+        if (settings.getIslandPreviewStage() != SettingsRepository.ISLAND_PREVIEW_STAGE_AUTO) controller.restoreIsland()
         mainHandler.post {
             if (!running) return@post
             val stage = settings.getIslandPreviewStage()
@@ -739,6 +900,7 @@ class IslandCoordinator(
         mainHandler.removeCallbacks(stillRunnable)
         IslandStillness.set(false)
         revealing = false
+        runCatching { service.contentResolver.unregisterContentObserver(animationScaleObserver) }
         running = false
         controller.holdFocus = false
         controller.setItems(PREVIEW_SOURCE, emptyList())
@@ -750,18 +912,74 @@ class IslandCoordinator(
         }
         scope?.cancel()
         scope = null
-        mainHandler.removeCallbacks(statusBarPoll)
         mainHandler.removeCallbacks(widthRelayout)
         mainHandler.removeCallbacks(holdTick)
         controller.setUserHold(false)
         CompactCellWidths.onChange = null
         controller.compactCellWidth = { 1f }
-        controller.compactBubbleWidth = { it.toFloat() }
+        controller.compactBubbleWidth = { cells, _ -> cells.toFloat() }
         CompactSideLimits.set(Int.MAX_VALUE, Int.MAX_VALUE)
         windowHost.detach()
+        IslandShade.onOpenChanged = null
+        shadeWindow.dismiss()
         reportVisibility(false)
+        reportCameraOccupied(false)
         IslandStatusBarHider.restore(service)
         if (settings.isIslandSuppressSystemHeadsUpEnabled()) settings.applyHeadsUpSuppression(false)
+    }
+
+    @Composable
+    private fun IslandThemed(darkTheme: Boolean = true, content: @Composable (IslandLayoutSpec) -> Unit) {
+        val layoutSpec by spec.collectAsState()
+        val revision = colorRevision
+        val colors =
+            remember(revision, darkTheme) {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                        if (darkTheme) dynamicDarkColorScheme(service) else dynamicLightColorScheme(service)
+                    darkTheme -> darkColorScheme()
+                    else -> lightColorScheme()
+                }
+            }
+        MaterialTheme(colorScheme = colors, typography = islandTypography()) {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(base.density, base.fontScale * layoutSpec.fontScale),
+            ) {
+                content(layoutSpec)
+            }
+        }
+    }
+
+    private fun showShade() {
+        val layout = spec.value
+        val windowTop = layout.surfaceTop
+        val topPx = (windowTop.value * service.resources.displayMetrics.density).roundToInt()
+        val darkTheme = when (settings.getIslandShadeTheme()) {
+            SettingsRepository.ISLAND_SHADE_THEME_LIGHT -> false
+            SettingsRepository.ISLAND_SHADE_THEME_AUTO ->
+                (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            else -> true
+        }
+        shadeWindow.show(topPx) {
+            IslandThemed(darkTheme = darkTheme) { layoutSpec ->
+                IslandShadeLayer(layoutSpec, windowTop, ::shadeAnchor, onExited = shadeWindow::dismissWhenClosed)
+            }
+        }
+    }
+
+    private fun shadeAnchor(): androidx.compose.ui.geometry.Rect {
+        val geo = geometry ?: return androidx.compose.ui.geometry.Rect.Zero
+        val state = controller.state.value
+        val shown = state.stage != IslandStage.Hidden && !(state.stage == IslandStage.Compact && state.arrangement.visibleItems.isEmpty())
+        val surface = IslandSurfaceBridge.bounds
+        if (shown && surface != null && surface.width() > 0f) {
+            val offsetX = islandDrawViewport(geo).left
+            return androidx.compose.ui.geometry.Rect(surface.left + offsetX, surface.top, surface.right + offsetX, surface.bottom)
+        }
+        val radius = geo.diameter / 2f
+        val centerY = geo.surfaceTop + geo.compactHeight / 2f
+        return androidx.compose.ui.geometry.Rect(geo.centerX - radius, centerY - radius, geo.centerX + radius, centerY + radius)
     }
 
     private fun applyConfig() {
@@ -777,13 +995,16 @@ class IslandCoordinator(
             CameraAnchor.Start -> screenWidthDp - (geo.centerX / density - slotDp / 2f) - 8f
             CameraAnchor.End -> geo.centerX / density + slotDp / 2f - 8f
         }.coerceAtLeast(slotDp * 3f)
+        val alwaysBond = settings.isIslandAlwaysBondEnabled()
         val flatExpanded = !geo.hasCamera && settings.isIslandBondEdgeEnabled()
         val scale = if (flatExpanded) 1f else settings.getIslandExpandedScale().coerceIn(1f, 1.3f)
         val lineWidth = minOf(settings.getIslandMaxWidth(), available)
+        val peekWidth = settings.getIslandPeekWidth().takeIf { it > 0f }?.let { minOf(it, lineWidth) } ?: lineWidth
         val expandedWidth = minOf(settings.getIslandExpandedWidth(), available / scale)
         val iconCustomMode = settings.getString(SettingsRepository.KEY_ISLAND_ICON_COLOR_MODE, null) == SettingsRepository.ISLAND_ICON_COLOR_CUSTOM
         val iconMaterialYou = settings.getBoolean(SettingsRepository.KEY_ISLAND_ICON_MATERIAL_YOU, true)
         IslandMotion.speed = settings.getIslandAnimationSpeed().coerceIn(0.5f, 1.5f)
+        syncSystemAnimationScale()
         spec.value = IslandLayoutSpec(
             cameraDiameter = (geo.diameter / density).dp,
             cameraGap = (geo.gap / density).dp,
@@ -791,6 +1012,7 @@ class IslandCoordinator(
             verticalGap = (geo.verticalGap / density).dp,
             surfaceTop = (geo.surfaceTop / density).dp,
             lineWidth = lineWidth.dp,
+            peekWidth = peekWidth.dp,
             expandedWidth = expandedWidth.dp,
             expandedCorner = settings.getIslandExpandedRoundness().dp,
             expandedPadding = settings.getIslandExpandedPadding().dp,
@@ -798,17 +1020,28 @@ class IslandCoordinator(
             expandedOffsetY = settings.getIslandExpandedOffsetY().coerceIn(0f, 120f).dp,
             expandedBottomPadding = settings.getIslandExpandedBottomPadding().dp,
             expandedScale = scale,
+            carouselScale = settings.getIslandCarouselScale().coerceIn(0.6f, 1.6f),
             fontScale = settings.getIslandFontScale().coerceIn(0.8f, 1.3f),
             expandedOutset = (expandedWidth * (scale - 1f) / 2f).dp,
             cameraAnchor = geo.anchor,
-            cameraPresence = if (geo.hasCamera) 1f else 0f,
+            cameraPresence = if (geo.hasSlot) 1f else 0f,
             landscape = isLandscape,
-            bondEdge = !geo.hasCamera && settings.isIslandBondEdgeEnabled(),
+            bondEdge = alwaysBond || (!geo.hasCamera && settings.isIslandBondEdgeEnabled()),
+            swipeDismiss = settings.isIslandDismissibleEnabled(),
+            bondKeepGap = alwaysBond && geo.hasSlot && settings.isIslandBondKeepGapEnabled(),
+            bondRemoveGap = alwaysBond && geo.hasSlot && !settings.isIslandBondKeepGapEnabled(),
+            bondScale = settings.getIslandBondScale(),
+            bondFlatExpanded = flatExpanded,
             balanceCompact = settings.isIslandBalanceCompactEnabled(),
             dismissDown = settings.getIslandDismissDirection() == SettingsRepository.ISLAND_DISMISS_DOWN,
+            gestureHints = settings.isIslandGestureHintsEnabled(),
             neuralExpressive = transparent && settings.isIslandNeuralExpressiveEnabled(),
             neuralExpressiveAlways = settings.isIslandNeuralExpressiveAlwaysEnabled(),
             glowIntensity = if (settings.isIslandShowGlowEnabled()) settings.getIslandGlowIntensity().coerceIn(0f, 2f) else 0f,
+            glowSize = settings.getIslandGlowSize().coerceIn(0.25f, 2f),
+            glowColor = if (settings.isIslandGlowDynamicEnabled()) null else {
+                runCatching { Color(AndroidColor.parseColor(settings.getIslandGlowColor())) }.getOrNull()
+            },
             transparency = transparent,
             backdropBlur = transparent && settings.isIslandBackdropBlurEnabled(),
             backdropBlurRadius = settings.getIslandBackdropBlurRadius().coerceIn(5f, 120f).dp,
@@ -824,6 +1057,14 @@ class IslandCoordinator(
             outlineDynamic = settings.isIslandBorderOutlineDynamicEnabled(),
             outlineThickness = settings.getIslandBorderOutlineThickness().coerceIn(0.5f, 5f).dp,
             outlineHiddenWhenExpanded = settings.isIslandBorderOutlineHiddenWhenExpanded(),
+            shadow = settings.isIslandShadowEnabled(),
+            shadowBlur = settings.getIslandShadowBlur().coerceIn(0f, 48f).dp,
+            shadowSpread = settings.getIslandShadowSpread().coerceIn(0f, 24f).dp,
+            shadowOffsetY = settings.getIslandShadowOffsetY().coerceIn(-8f, 16f).dp,
+            shadowOpacity = settings.getIslandShadowOpacity().coerceIn(0.1f, 1f),
+            shadowDynamic = settings.isIslandShadowDynamicEnabled(),
+            shadowInvertDark = settings.isIslandShadowInvertDarkEnabled(),
+            shadowWhen = settings.getIslandShadowWhen(),
             pulseShadow = settings.isIslandPulseShadowEnabled(),
             pulseBlur = settings.getIslandPulseShadowBlur().coerceIn(0f, 48f).dp,
             pulseSpread = settings.getIslandPulseShadowSpread().coerceIn(0f, 24f).dp,
@@ -832,6 +1073,7 @@ class IslandCoordinator(
             pulseDurationMs = settings.getIslandPulseShadowDurationMs().coerceIn(300f, 4000f).toInt(),
             queueInline = !settings.isIslandSecondaryBubbleEnabled(),
             bubbleOnRight = settings.getIslandSecondaryBubbleSide() == SettingsRepository.ISLAND_CAMERA_POSITION_RIGHT,
+            splitBubbles = settings.isIslandSecondaryBubbleEnabled() && settings.isIslandSecondaryBubbleSplitEnabled(),
             iconColorCustom = if (iconCustomMode && !iconMaterialYou) {
                 runCatching {
                     Color(AndroidColor.parseColor(settings.getString(SettingsRepository.KEY_ISLAND_ICON_COLOR_CUSTOM, null) ?: "#FFFFFF"))
@@ -841,23 +1083,33 @@ class IslandCoordinator(
             },
             iconDynamic = !iconCustomMode,
             themedText = settings.getBoolean(SettingsRepository.KEY_ISLAND_THEMED_TEXT, false),
-            chips = settings.getBoolean(SettingsRepository.KEY_ISLAND_CHIPS, false),
+            chips = true,
             iconMaterialYou = iconMaterialYou,
         )
         windowHost.maxWidthPx = (maxOf(lineWidth, expandedWidth * scale) * density).toInt()
         windowHost.updateGeometry(geo)
         controller.lineStageEnabled = settings.isIslandLineStageEnabled()
+        controller.inlinePeekEnabled = settings.isIslandInlinePeekEnabled()
         controller.maxCells = settings.getIslandMaxItems() * 2
         compactMaxWidthPx = (lineWidth * density).toInt()
         applyStatusBarAwareWidth()
         controller.balanceCompact = settings.isIslandBalanceCompactEnabled()
-        controller.chipsEnabled = settings.getBoolean(SettingsRepository.KEY_ISLAND_CHIPS, false)
+        controller.persistentOrder = settings.isIslandPersistentOrderEnabled()
         controller.secondaryBubbleEnabled = settings.isIslandSecondaryBubbleEnabled()
         controller.secondaryBubbleMax = settings.getIslandNotifHubIcons()
+        controller.expandedBubbles = settings.isIslandLiveUpdatesExpandedEnabled()
         controller.bubbleOnRight = settings.getIslandSecondaryBubbleSide() == SettingsRepository.ISLAND_CAMERA_POSITION_RIGHT
         com.sameerasw.essentials.plus.LyricsTakeover.load(settings)
+        controller.splitBubbles = settings.isIslandSecondaryBubbleSplitEnabled()
+        controller.liveByPriority = settings.getIslandLiveOrder() == SettingsRepository.ISLAND_LIVE_ORDER_PRIORITY
+        controller.swipeSwitch = settings.isIslandSwipeSwitchBubblesEnabled()
         controller.relayout()
         controller.expandedTimeoutMs = settings.getIslandExpandedTimeoutMs()
+        controller.keepExpanded = {
+            (it == MediaPlugin.ITEM_KEY && settings.isIslandMediaKeepExpandedEnabled()) ||
+                (it == BriefPlugin.ITEM_KEY && settings.getBoolean(SettingsRepository.KEY_ISLAND_BRIEF_KEEP_EXPANDED, false)) ||
+                controller.holdsExpanded(it)
+        }
         applyPreviewRing()
     }
 
@@ -871,29 +1123,38 @@ class IslandCoordinator(
         return near(startContentEnd, other.startContentEnd) && near(endContentStart, other.endContentStart)
     }
 
-    private val statusBarPoll = object : Runnable {
-        override fun run() {
-            val stage = controller.state.value.stage
-            if (stage == IslandStage.Compact || stage == IslandStage.Hidden) {
-                val edges = StatusBarLayoutUtil.edges(service, settings.isIslandStatusBarIgnoreNotificationsEnabled())
-                val stable = edges.closeTo(pendingStatusBarEdges)
-                pendingStatusBarEdges = edges
-                if (stable && !edges.closeTo(statusBarEdges)) {
-                    statusBarEdges = edges
-                    controller.relayout()
-                    publishSideLimits()
-                }
+    private var statusBarPollJob: Job? = null
+
+    private fun startStatusBarPoll() {
+        statusBarPollJob = scope?.launch {
+            while (isActive) {
+                pollStatusBar()
+                delay(STATUS_BAR_POLL_MS)
             }
-            mainHandler.postDelayed(this, STATUS_BAR_POLL_MS)
+        }
+    }
+
+    private suspend fun pollStatusBar() {
+        val stage = controller.state.value.stage
+        if (stage != IslandStage.Compact && stage != IslandStage.Hidden) return
+        val ignoreNotifications = settings.isIslandStatusBarIgnoreNotificationsEnabled()
+        val edges = withContext(Dispatchers.IO) { StatusBarLayoutUtil.edges(service, ignoreNotifications) }
+        val stable = edges.closeTo(pendingStatusBarEdges)
+        pendingStatusBarEdges = edges
+        if (stable && !edges.closeTo(statusBarEdges)) {
+            statusBarEdges = edges
+            controller.relayout()
+            publishSideLimits()
         }
     }
 
     private fun applyStatusBarAwareWidth() {
-        mainHandler.removeCallbacks(statusBarPoll)
+        statusBarPollJob?.cancel()
         controller.compactFits = ::fitsCompactWidth
         controller.compactCellWidth = ::compactCellUnits
-        controller.compactBubbleWidth = { cells ->
-            maxOf(cells.toFloat(), ((CompactCellWidths.bubbleExtent / compactCellUnitPx().coerceAtLeast(1f)) * 4f).roundToInt() / 4f)
+        controller.compactBubbleWidth = { cells, split ->
+            val extent = if (split) CompactCellWidths.splitBubbleExtent else CompactCellWidths.bubbleExtent
+            maxOf(cells.toFloat(), ((extent / compactCellUnitPx().coerceAtLeast(1f)) * 4f).roundToInt() / 4f)
         }
         CompactCellWidths.onChange = {
             mainHandler.removeCallbacks(widthRelayout)
@@ -907,7 +1168,7 @@ class IslandCoordinator(
         }
         publishSideLimits()
         StatusBarLayoutUtil.ensureFlags(service)
-        mainHandler.post(statusBarPoll)
+        startStatusBarPoll()
     }
 
     private var compactMaxWidthPx = Int.MAX_VALUE
@@ -932,7 +1193,7 @@ class IslandCoordinator(
 
     private fun publishSideLimits() {
         val (left, right) = sideRooms()
-        val mirrored = geometry?.anchor == CameraAnchor.Center && controller.state.value.sideBubble == null
+        val mirrored = geometry?.anchor == CameraAnchor.Center && controller.state.value.sideBubble == null && controller.state.value.splitBubble == null && settings.isIslandBalanceCompactEnabled()
         if (mirrored) {
             val both = minOf(left, right)
             CompactSideLimits.set(both, both)
@@ -952,24 +1213,31 @@ class IslandCoordinator(
         return (((px + (geometry?.contentGap ?: 0f)) / unit) * 4f).roundToInt() / 4f
     }
 
-    private fun fitsCompactWidth(before: List<String>, after: List<String>, leftExtra: Int, growing: Boolean): Int? {
+    private fun fitsCompactWidth(before: List<String>, after: List<String>, leftHub: Float, rightHub: Float, growing: Boolean): Int? {
         val geo = geometry ?: return 0
         val density = service.resources.displayMetrics.density
         val cell = geo.contentSize.toInt()
         val spacing = geo.contentGap.toInt()
         val inset = geo.edgeInset.toInt()
-        fun need(keys: List<String>, extra: Int): Int =
-            if (keys.isEmpty() && extra == 0) 0 else keys.sumOf { CompactCellWidths.get(it) ?: cell } + spacing * keys.size + inset +
-                if (extra > 0) maxOf(CompactCellWidths.bubbleExtent, extra * (cell + spacing)) else 0
+        fun need(keys: List<String>, hub: Float): Int =
+            if (keys.isEmpty() && hub <= 0f) 0 else keys.sumOf { CompactCellWidths.get(it) ?: cell } + spacing * keys.size + inset +
+                if (hub > 0f) (geo.compactHeight * hub).roundToInt() + spacing else 0
         val slack = if (growing) (GROW_SLACK_DP * density).toInt() else 0
         val (leftRoom, rightRoom) = sideRooms()
         val left = if (leftRoom == Int.MAX_VALUE) leftRoom else leftRoom - slack
         val right = if (rightRoom == Int.MAX_VALUE) rightRoom else rightRoom - slack
-        val extraRight = geo.anchor == CameraAnchor.Center && controller.bubbleOnRight
-        val needLeft = need(before, if (extraRight) 0 else leftExtra)
-        val needRight = need(after, if (extraRight) leftExtra else 0)
+        val needLeft = need(before, leftHub)
+        val needRight = need(after, rightHub)
         if (needLeft > left || needRight > right) return null
-        val mirrored = geo.anchor == CameraAnchor.Center && leftExtra == 0
+        val symmetric = geo.anchor == CameraAnchor.Center && leftHub > 0f && rightHub > 0f &&
+            settings.isIslandSecondaryBubbleEnabled() && settings.isIslandSecondaryBubbleSplitEnabled()
+        if (symmetric) {
+            val bodyLeft = need(before, 0f)
+            val bodyRight = need(after, 0f)
+            val body = maxOf(bodyLeft, bodyRight)
+            if (body + (needLeft - bodyLeft) > left || body + (needRight - bodyRight) > right) return null
+        }
+        val mirrored = geo.anchor == CameraAnchor.Center && leftHub <= 0f && rightHub <= 0f && settings.isIslandBalanceCompactEnabled()
         if (mirrored && maxOf(needLeft, needRight) > minOf(left, right)) return null
         return maxOf(needLeft, needRight)
     }
@@ -991,13 +1259,13 @@ class IslandCoordinator(
 
     private fun complicationCount(state: IslandUiState): Int =
         state.arrangement.visibleItems.count { state.items[it]?.placement == CompactPlacement.Dynamic } +
-            if (state.sideBubble != null) 1 else 0
+            listOfNotNull(state.sideBubble, state.splitBubble).size
 
     private fun syncStatusBar() {
         val dynamic = settings.getBoolean(SettingsRepository.KEY_ISLAND_DYNAMIC_HIDE_STATUS_BAR, false)
         val compact = settings.getBoolean(SettingsRepository.KEY_ISLAND_COMPACT_HIDE_STATUS_BAR, false)
         val selective = settings.getBoolean(SettingsRepository.KEY_ISLAND_HIDE_ICONS_ENABLED, false)
-        if ((!dynamic && !compact && !selective) || !ShellUtils.hasPermission(service)) {
+        if (!dynamic && !compact && !selective) {
             IslandStatusBarHider.restore(service)
             return
         }
@@ -1025,19 +1293,27 @@ class IslandCoordinator(
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         key ?: return
         val baseKey = key.substringBefore('@')
+        if (VISIBILITY_PREFIXES.any { baseKey.startsWith(it) }) applyVisibilityRules()
         when (baseKey) {
             SettingsRepository.KEY_ISLAND_ENABLED, SettingsRepository.KEY_ISLAND_KEEP_ON_LANDSCAPE,
             SettingsRepository.KEY_ISLAND_KEEP_IN_FULLSCREEN, SettingsRepository.KEY_ISLAND_DISABLE_INTERACTIONS_IN_FULLSCREEN -> updateState()
             SettingsRepository.KEY_ISLAND_HIDE_PORTRAIT,
             SettingsRepository.KEY_ISLAND_HIDE_LANDSCAPE -> updateState()
-            SettingsRepository.KEY_ISLAND_ALWAYS_GESTURES -> syncGestureHitbox()
+            SettingsRepository.KEY_ISLAND_ALWAYS_GESTURES, SettingsRepository.KEY_ISLAND_ALWAYS_GESTURES_PORTRAIT_ONLY, SettingsRepository.KEY_DUO_ENABLED,
+            SettingsRepository.KEY_DUO_SHOW_WHEN_ISLAND_DISMISSED, SettingsRepository.KEY_DUO_ISLAND_COMBINED -> syncGestureHitbox()
+            SettingsRepository.KEY_ISLAND_DISMISSIBLE -> {
+                if (!settings.isIslandDismissibleEnabled()) controller.restoreIsland()
+                if (running) applyConfig()
+                syncGestureHitbox()
+            }
             SettingsRepository.KEY_ISLAND_PREFER_STILL -> pokeStillness()
             SettingsRepository.KEY_ISLAND_PRIORITY_ORDER, SettingsRepository.KEY_ISLAND_PROVIDERS -> if (running) reloadPriorities()
             SettingsRepository.KEY_ISLAND_DYNAMIC_HIDE_STATUS_BAR, SettingsRepository.KEY_ISLAND_COMPACT_HIDE_STATUS_BAR,
             SettingsRepository.KEY_ISLAND_HIDE_ICONS_ENABLED, SettingsRepository.KEY_ISLAND_HIDE_ICONS -> syncStatusBar()
             SettingsRepository.KEY_ISLAND_HIDE_WHEN_SCREEN_OFF, SettingsRepository.KEY_ISLAND_SHOW_WHEN -> applySuppression()
-            SettingsRepository.KEY_ISLAND_HIDE_IN_OWNER_APP, SettingsRepository.KEY_ISLAND_HIDE_MEDIA_IN_OWNER_APP -> applyOwnerAppHiding()
-            in LAUNCHER_ONLY_KEYS.values, SettingsRepository.KEY_ISLAND_PROVIDERS_LAUNCHER_ONLY -> applyLauncherOnly()
+            SettingsRepository.KEY_ISLAND_HIDE_IN_OWNER_APP, SettingsRepository.KEY_ISLAND_HIDE_MEDIA_IN_OWNER_APP,
+            SettingsRepository.KEY_ISLAND_NAVIGATION_HIDE_IN_APP -> applyOwnerAppHiding()
+            in LAUNCHER_ONLY_KEYS, SettingsRepository.KEY_ISLAND_PROVIDERS_LAUNCHER_ONLY -> applyVisibilityRules()
             SettingsRepository.KEY_ISLAND_PROVIDERS_ON_UPDATE, SettingsRepository.KEY_ISLAND_PEEK_DURATION_MS -> applyUpdateOnly()
             SettingsRepository.KEY_ISLAND_HIDE_ON_SHADE -> applySuppression()
             SettingsRepository.KEY_ISLAND_PREVIEW_RING -> if (running) applyPreviewRing()
@@ -1048,7 +1324,10 @@ class IslandCoordinator(
             // Plus: the lyrics layout's settings.
             in com.sameerasw.essentials.plus.LyricsTakeover.KEYS -> if (running) applyConfig()
         }
-        if (running) plugins.filter { key in it.settingKeys }.forEach { it.refresh() }
+        if (running) {
+            plugins.filter { key in it.settingKeys }.forEach { it.refresh() }
+            NotificationListener.instance?.refreshProgressNow()
+        }
     }
 
     private companion object {
@@ -1059,38 +1338,63 @@ class IslandCoordinator(
         const val MAX_ATTACH_RETRIES = 4
         const val ATTACH_RETRY_BASE_MS = 60L
         const val HOLD_TICK_MS = 1000L
+        private const val LOCK_POLL_MS = 300L
         const val PREVIEW_SOURCE = "preview"
         const val PREVIEW_KEY = "preview.sample"
         const val QUEUE_PREVIEW_SOURCE = "preview.queue"
         const val QUEUE_PREVIEW_KEY = "preview.queue.sample"
         const val QUEUE_PREVIEW_HOLD_MS = 5000L
-        val LAUNCHER_ONLY_KEYS = mapOf(
-            "time_battery" to SettingsRepository.KEY_ISLAND_TIME_BATTERY_LAUNCHER_ONLY,
-            "calendar" to SettingsRepository.KEY_ISLAND_CALENDAR_LAUNCHER_ONLY,
-            "alarm" to SettingsRepository.KEY_ISLAND_ALARM_LAUNCHER_ONLY,
+        const val CALLS_ENTRY = "calls"
+        val LAUNCHER_ONLY_KEYS = setOf(
+            SettingsRepository.KEY_ISLAND_TIME_BATTERY_LAUNCHER_ONLY,
+            SettingsRepository.KEY_ISLAND_CALENDAR_LAUNCHER_ONLY,
+            SettingsRepository.KEY_ISLAND_ALARM_LAUNCHER_ONLY,
+        )
+        val VISIBILITY_PREFIXES = listOf(
+            SettingsRepository.KEY_ISLAND_LAUNCHER_MODE_PREFIX,
+            SettingsRepository.KEY_ISLAND_ROTATION_MODE_PREFIX,
+            SettingsRepository.KEY_ISLAND_LOCK_MODE_PREFIX,
+            SettingsRepository.KEY_ISLAND_CHIP_PREFIX,
+            SettingsRepository.KEY_ISLAND_BRIEF_ONLY_PREFIX,
+            SettingsRepository.KEY_ISLAND_BRIEF_ENABLED,
+            SettingsRepository.KEY_ISLAND_BUBBLE_PREFIX,
         )
         val CONFIG_KEYS = setOf(
             SettingsRepository.KEY_ISLAND_NOTIF_THEMED_BUBBLE,
             SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SIDE,
+            SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SPLIT,
+            SettingsRepository.KEY_ISLAND_LIVE_ORDER,
+            SettingsRepository.KEY_ISLAND_SWIPE_SWITCH_BUBBLES,
+            SettingsRepository.KEY_ISLAND_LIVE_UPDATES_EXPANDED,
             SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE,
             SettingsRepository.KEY_ISLAND_USE_AUTO_DETECT,
             SettingsRepository.KEY_ISLAND_CAMERA_OFFSET_X,
             SettingsRepository.KEY_ISLAND_CAMERA_OFFSET_Y,
             SettingsRepository.KEY_ISLAND_CAMERA_SIZE,
             SettingsRepository.KEY_ISLAND_MAX_WIDTH,
+            SettingsRepository.KEY_ISLAND_PEEK_WIDTH,
+            SettingsRepository.KEY_ISLAND_INLINE_PEEK,
             SettingsRepository.KEY_ISLAND_CUTOUT_GAP,
+            SettingsRepository.KEY_ISLAND_CAMERA_GAP_ENABLED,
             SettingsRepository.KEY_ISLAND_PADDING_AROUND,
             SettingsRepository.KEY_ISLAND_EXPANDED_WIDTH,
             SettingsRepository.KEY_ISLAND_ICON_COLOR_MODE,
             SettingsRepository.KEY_ISLAND_ICON_COLOR_CUSTOM,
             SettingsRepository.KEY_ISLAND_ICON_MATERIAL_YOU,
             SettingsRepository.KEY_ISLAND_THEMED_TEXT,
-            SettingsRepository.KEY_ISLAND_CHIPS,
             SettingsRepository.KEY_ISLAND_BORDER_OUTLINE_ENABLED,
             SettingsRepository.KEY_ISLAND_BORDER_OUTLINE_COLOR,
             SettingsRepository.KEY_ISLAND_BORDER_OUTLINE_DYNAMIC,
             SettingsRepository.KEY_ISLAND_BORDER_OUTLINE_THICKNESS,
             SettingsRepository.KEY_ISLAND_BORDER_OUTLINE_HIDE_EXPANDED,
+            SettingsRepository.KEY_ISLAND_SHADOW,
+            SettingsRepository.KEY_ISLAND_SHADOW_BLUR,
+            SettingsRepository.KEY_ISLAND_SHADOW_SPREAD,
+            SettingsRepository.KEY_ISLAND_SHADOW_OFFSET_Y,
+            SettingsRepository.KEY_ISLAND_SHADOW_OPACITY,
+            SettingsRepository.KEY_ISLAND_SHADOW_DYNAMIC,
+            SettingsRepository.KEY_ISLAND_SHADOW_INVERT_DARK,
+            SettingsRepository.KEY_ISLAND_SHADOW_WHEN,
             SettingsRepository.KEY_ISLAND_PULSE_SHADOW_ON_NOTIFICATION,
             SettingsRepository.KEY_ISLAND_PULSE_SHADOW_BLUR,
             SettingsRepository.KEY_ISLAND_PULSE_SHADOW_SPREAD_DP,
@@ -1105,6 +1409,7 @@ class IslandCoordinator(
             SettingsRepository.KEY_ISLAND_EXPANDED_TIMEOUT_MS,
             SettingsRepository.KEY_ISLAND_LINE_STAGE_ENABLED,
             SettingsRepository.KEY_ISLAND_EXPANDED_SCALE,
+            SettingsRepository.KEY_ISLAND_CAROUSEL_SCALE,
             SettingsRepository.KEY_ISLAND_FONT_SCALE,
             SettingsRepository.KEY_ISLAND_ANIMATION_SPEED,
             SettingsRepository.KEY_ISLAND_CAMERA_POSITION,
@@ -1113,8 +1418,13 @@ class IslandCoordinator(
             SettingsRepository.KEY_ISLAND_HIDE_LANDSCAPE,
             SettingsRepository.KEY_ISLAND_LANDSCAPE_TOP_SPACING,
             SettingsRepository.KEY_ISLAND_BOND_EDGE,
+            SettingsRepository.KEY_ISLAND_BOND_SCALE,
+            SettingsRepository.KEY_ISLAND_ALWAYS_BOND,
+            SettingsRepository.KEY_ISLAND_BOND_KEEP_GAP,
             SettingsRepository.KEY_ISLAND_BALANCE_COMPACT,
+            SettingsRepository.KEY_ISLAND_PERSISTENT_ORDER,
             SettingsRepository.KEY_ISLAND_DISMISS_DIRECTION,
+            SettingsRepository.KEY_ISLAND_GESTURE_HINTS,
             SettingsRepository.KEY_ISLAND_NEURAL_EXPRESSIVE,
             SettingsRepository.KEY_ISLAND_NEURAL_EXPRESSIVE_ALWAYS,
             SettingsRepository.KEY_ISLAND_TRANSPARENCY,
@@ -1124,9 +1434,16 @@ class IslandCoordinator(
             SettingsRepository.KEY_ISLAND_PROGRESSIVE_BLUR,
             SettingsRepository.KEY_ISLAND_SHOW_GLOW,
             SettingsRepository.KEY_ISLAND_GLOW_INTENSITY,
+            SettingsRepository.KEY_ISLAND_GLOW_SIZE,
+            SettingsRepository.KEY_ISLAND_GLOW_DYNAMIC,
+            SettingsRepository.KEY_ISLAND_GLOW_COLOR,
             SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE,
             SettingsRepository.KEY_ISLAND_NOTIF_HUB_ICONS,
             SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SIDE,
+            SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SPLIT,
+            SettingsRepository.KEY_ISLAND_LIVE_ORDER,
+            SettingsRepository.KEY_ISLAND_SWIPE_SWITCH_BUBBLES,
+            SettingsRepository.KEY_ISLAND_LIVE_UPDATES_EXPANDED,
             SettingsRepository.KEY_ISLAND_MAX_ITEMS,
             SettingsRepository.KEY_ISLAND_STATUSBAR_AWARE_WIDTH,
             SettingsRepository.KEY_ISLAND_STATUSBAR_IGNORE_NOTIFICATIONS,
@@ -1138,7 +1455,7 @@ class IslandCoordinator(
     }
 }
 
-private val IslandTypography = Typography().run {
+private fun islandTypography() = Typography().run {
     copy(
         bodyLarge = bodyLarge.copy(fontFamily = IslandFontFamily),
         bodyMedium = bodyMedium.copy(fontFamily = IslandFontFamily),

@@ -18,13 +18,15 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.createBitmap
 import androidx.palette.graphics.Palette
 import com.sameerasw.essentials.domain.model.AppSelection
 import com.sameerasw.essentials.domain.model.NotificationApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 object AppUtil {
     fun hasSystemFlag(
@@ -40,10 +42,11 @@ object AppUtil {
     private const val TAG = "AppUtil"
 
     // Cache for extracted brand colors
-    private val colorCache = mutableMapOf<String, Int>()
+    private val colorCache = ConcurrentHashMap<String, Int>()
 
     // Cache for app icons to prevent repeated system calls
-    private val iconCache = mutableMapOf<String, Bitmap>()
+    private val iconCache = ConcurrentHashMap<String, Bitmap>()
+    private val imageBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
 
     // Target size for app icons to balance quality and performance
     private const val ICON_SIZE = 64
@@ -80,7 +83,7 @@ object AppUtil {
                                     packageName = appInfo.packageName,
                                     appName = pm.getApplicationLabel(appInfo).toString(),
                                     isEnabled = false,
-                                    icon = getLowQualityIcon(context, appInfo.packageName).asImageBitmap(),
+                                    icon = getLowQualityImageBitmap(context, appInfo.packageName),
                                     isSystemApp = isSystemApp,
                                     lastUpdated = System.currentTimeMillis(),
                                 )
@@ -125,7 +128,7 @@ object AppUtil {
                                 packageName = appInfo.packageName,
                                 appName = pm.getApplicationLabel(appInfo).toString(),
                                 isEnabled = false,
-                                icon = getLowQualityIcon(context, packageName).asImageBitmap(),
+                                icon = getLowQualityImageBitmap(context, packageName),
                                 isSystemApp = isSystemApp,
                                 lastUpdated = System.currentTimeMillis(),
                             )
@@ -198,6 +201,12 @@ object AppUtil {
     /**
      * Helper to load and scale an app icon to a lower resolution for better performance.
      */
+    fun getLowQualityImageBitmap(
+        context: Context,
+        packageName: String,
+    ): ImageBitmap =
+        imageBitmapCache.getOrPut(packageName) { getLowQualityIcon(context, packageName).asImageBitmap() }
+
     private fun getLowQualityIcon(
         context: Context,
         packageName: String,
@@ -212,25 +221,10 @@ object AppUtil {
                 context.packageManager.defaultActivityIcon
             }
 
-        val bitmap =
-            when (drawable) {
-                is BitmapDrawable -> {
-                    val b = drawable.bitmap
-                    if (b.width > ICON_SIZE || b.height > ICON_SIZE) {
-                        Bitmap.createScaledBitmap(b, ICON_SIZE, ICON_SIZE, true)
-                    } else {
-                        b
-                    }
-                }
-
-                else -> {
-                    val bmp = createBitmap(ICON_SIZE, ICON_SIZE)
-                    val canvas = Canvas(bmp)
-                    drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
-                    drawable.draw(canvas)
-                    bmp
-                }
-            }
+        val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
+        drawable.draw(canvas)
 
         // Cache the result
         iconCache[packageName] = bitmap
@@ -247,13 +241,15 @@ object AppUtil {
     fun drawableToBitmap(
         drawable: android.graphics.drawable.Drawable,
         size: Int? = null,
+        maxSize: Int = Int.MAX_VALUE,
     ): Bitmap {
         if (drawable is BitmapDrawable && size == null) {
             return drawable.bitmap
         }
 
-        val width = size ?: drawable.intrinsicWidth.coerceAtLeast(1)
-        val height = size ?: drawable.intrinsicHeight.coerceAtLeast(1)
+        val scale = (maxSize.toFloat() / maxOf(drawable.intrinsicWidth, drawable.intrinsicHeight, 1)).coerceAtMost(1f)
+        val width = size ?: (drawable.intrinsicWidth * scale).roundToInt().coerceAtLeast(1)
+        val height = size ?: (drawable.intrinsicHeight * scale).roundToInt().coerceAtLeast(1)
 
         val bitmap =
             Bitmap.createBitmap(

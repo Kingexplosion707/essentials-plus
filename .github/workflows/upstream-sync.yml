@@ -118,6 +118,17 @@ jobs:
             body="The original Essentials (up to $UPSTREAM) merged without conflicts, but the build failed ([run]($RUN_URL)), so main was left as it was. The merge is on the \`$branch\` branch: fix it there, keeping every Plus change, and open a pull request into main."
           fi
           title="Essentials update $UPSTREAM needs a hand"
+          # Shown on the run itself, so it's seen even with Issues switched off on this fork.
+          if [ "$STATUS" = conflicts ]; then
+            echo "::error title=$title::Conflicts in: $(tr '\n' ' ' < conflicts.txt)"
+          else
+            echo "::error title=$title::It merged, but the build failed. The merge is on the $branch branch."
+          fi
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
+            echo "$body" >> "$GITHUB_STEP_SUMMARY"
+            echo "Issues are off on this repository, so no issue was opened." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label upstream-sync --state open --json number,title \
             --jq ".[] | select(.title == \"$title\") | .number" | awk 'NR == 1')
           if [ -n "$existing" ]; then

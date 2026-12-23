@@ -18,6 +18,7 @@ object IslandPriority {
     const val TIME = 0
     const val BATTERY = 1
     const val BATTERY_ALERT = 2
+    const val DEVICE_STATE = 4
 
     const val TIMER_OVERRIDE = 5
     const val CALENDAR_OVERRIDE = 6
@@ -37,6 +38,7 @@ object IslandPriority {
     const val NETWORK = 60
     const val HOTSPOT = 61
     const val DEVICES = 62
+    const val STARLINK = 63
     const val ALARM = 90
     const val DEFAULT = 100
 }
@@ -45,7 +47,16 @@ class CompactCell(
     val key: String,
     // Shown only when this item is alone in a centred compact island, on the side opposite its cells.
     val soloOnly: Boolean = false,
+    val edgePadded: Boolean = false,
     val content: @Composable () -> Unit,
+)
+
+class IslandLiveCard(
+    val key: String,
+    val icon: @Composable () -> Unit,
+    val value: String,
+    val label: String,
+    val onClick: (() -> Unit)? = null,
 )
 
 class LineContent(
@@ -56,6 +67,8 @@ class LineContent(
     val showLeftIcon: Boolean = true,
     // Icon + title only on line peek
     val condensed: Boolean = false,
+    val counter: Boolean = false,
+    val inlineText: String? = null,
 ) {
     val start: String = start.singleLine()
     val end: String = end.singleLine()
@@ -117,7 +130,12 @@ class SideBubble(
     // Compact cells' worth of room the bubble takes beside the camera
     val cells: Int = 1,
     val soloIcons: List<StackIcon>? = null,
+    val liveCount: Int = 0,
+    val onCycle: ((step: Int) -> Unit)? = null,
+    val rotation: QueueRotation? = null,
 )
+
+class QueueRotation(val id: Int, val key: String, val step: Int)
 
 object SideBubblePriority {
     const val NOTIFICATION = 0
@@ -129,6 +147,20 @@ object IslandChips {
     val items = setOf(
         "media", "calendar", "timer", "alarm", "caffeinate", "flashlight", "sound_mode", "devices", "travel", "navigation", "call",
     )
+
+    val bubbleable = items - "media"
+}
+
+data class OutlineEffect(val color: Color, val style: Style, val shadow: Boolean = false) {
+    enum class Style {
+        Trace,
+        Pulse,
+    }
+}
+
+enum class IslandShake {
+    Once,
+    Ringing,
 }
 
 class QueueInfo(
@@ -147,8 +179,12 @@ class IslandItem(
     val expanded: ExpandedContent? = null,
     val accent: Color? = null,
     val outlineAccent: Color? = null,
+    val outlineEffect: OutlineEffect? = null,
+    val shake: IslandShake? = null,
     val dismissible: Boolean = false,
     val onDismiss: (() -> Unit)? = null,
+    val onClearAll: (() -> Unit)? = null,
+    val onSnoozeAll: ((Int) -> Unit)? = null,
     val onOpen: (() -> Unit)? = null,
     val interactions: InteractionOverrides = InteractionOverrides.Default,
     val queue: QueueInfo? = null,
@@ -169,6 +205,11 @@ class IslandItem(
     val expandedQueueOnly: Boolean = false,
     val queueAccent: Color? = null,
 
+    val attachmentAnchor: String? = null,
+    val attachmentTitle: String? = null,
+    val attachmentActive: Boolean = true,
+    val attachmentPositionMs: (() -> Long)? = null,
+
     val stack: List<StackIcon> = emptyList(),
     val queued: List<StackIcon>? = null,
     val priorityGroup: String? = null,
@@ -176,21 +217,31 @@ class IslandItem(
     val chip: Boolean = key in IslandChips.items,
     val expandedSurfaceStyle: ExpandedSurfaceStyle = ExpandedSurfaceStyle.Layered,
     val expandedParticles: Boolean = false,
+    val chipLabel: String? = null,
+    val chipProgress: Float? = null,
+    val chipStacked: Boolean = false,
+    val holdsExpanded: Boolean = false,
+    val liveCards: List<IslandLiveCard> = emptyList(),
+    val inlinePeek: Boolean = false,
 ) {
     var userPriority: Int? = null
 
-    fun withInlineBubble(cell: CompactCell) = IslandItem(
+    fun withInlineBubble(cell: CompactCell, replace: Boolean = !compactVisible) = IslandItem(
         key = key,
         priority = priority,
         placement = placement,
-        compact = listOf(cell) + compact.take(1),
+        compact = if (replace) listOf(cell) else listOf(cell) + compact.take(1),
         line = line,
         expanded = expanded,
         accent = accent,
         outlineAccent = outlineAccent,
+        outlineEffect = outlineEffect,
+        shake = shake,
         dismissible = dismissible,
         onDismiss = onDismiss,
         onOpen = onOpen,
+        onClearAll = onClearAll,
+        onSnoozeAll = onSnoozeAll,
         interactions = interactions,
         queue = queue,
         sourcePackage = sourcePackage,
@@ -205,12 +256,90 @@ class IslandItem(
         hideExpandedQueue = hideExpandedQueue,
         expandedQueueOnly = expandedQueueOnly,
         queueAccent = queueAccent,
+        attachmentAnchor = attachmentAnchor,
+        attachmentTitle = attachmentTitle,
+        attachmentActive = attachmentActive,
+        attachmentPositionMs = attachmentPositionMs,
         stack = stack,
         queued = queued,
         priorityGroup = priorityGroup,
         chip = chip,
         expandedSurfaceStyle = expandedSurfaceStyle,
         expandedParticles = expandedParticles,
+        chipLabel = chipLabel,
+        chipProgress = chipProgress,
+        chipStacked = chipStacked,
+        holdsExpanded = holdsExpanded,
+        liveCards = liveCards,
+        inlinePeek = inlinePeek,
+    ).also { it.userPriority = userPriority }
+
+    fun asInlinePeek(cells: List<CompactCell>) = IslandItem(
+        key = key,
+        priority = priority,
+        placement = CompactPlacement.Dynamic,
+        compact = cells,
+        line = line,
+        expanded = expanded,
+        accent = accent,
+        outlineAccent = outlineAccent,
+        outlineEffect = outlineEffect,
+        shake = shake,
+        onOpen = onOpen,
+        interactions = interactions,
+        sourcePackage = sourcePackage,
+        contentId = contentId,
+        updateKey = updateKey,
+        chip = false,
+        inlinePeek = true,
+    ).also { it.userPriority = userPriority }
+
+    fun withChip(value: Boolean) = IslandItem(
+        key = key,
+        priority = priority,
+        placement = placement,
+        compact = compact,
+        line = line,
+        expanded = expanded,
+        accent = accent,
+        outlineAccent = outlineAccent,
+        outlineEffect = outlineEffect,
+        shake = shake,
+        dismissible = dismissible,
+        onDismiss = onDismiss,
+        onClearAll = onClearAll,
+        onSnoozeAll = onSnoozeAll,
+        onOpen = onOpen,
+        interactions = interactions,
+        queue = queue,
+        sourcePackage = sourcePackage,
+        priorityOverride = priorityOverride,
+        contentId = contentId,
+        updateKey = updateKey,
+        compactVisible = compactVisible,
+        needsCompanyAtCenter = needsCompanyAtCenter,
+        sideBubble = sideBubble,
+        companionOnly = companionOnly,
+        bypassLauncherOnly = bypassLauncherOnly,
+        hideExpandedQueue = hideExpandedQueue,
+        expandedQueueOnly = expandedQueueOnly,
+        queueAccent = queueAccent,
+        attachmentAnchor = attachmentAnchor,
+        attachmentTitle = attachmentTitle,
+        attachmentActive = attachmentActive,
+        attachmentPositionMs = attachmentPositionMs,
+        stack = stack,
+        queued = queued,
+        priorityGroup = priorityGroup,
+        chip = value,
+        expandedSurfaceStyle = expandedSurfaceStyle,
+        expandedParticles = expandedParticles,
+        chipLabel = chipLabel,
+        chipProgress = chipProgress,
+        chipStacked = chipStacked,
+        holdsExpanded = holdsExpanded,
+        liveCards = liveCards,
+        inlinePeek = inlinePeek,
     ).also { it.userPriority = userPriority }
 
     val effectivePriority: Int get() = priorityOverride ?: userPriority ?: priority

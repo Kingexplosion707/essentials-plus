@@ -10,20 +10,17 @@
 package com.sameerasw.essentials.data.repository
 
 import android.content.Context
-import com.google.gson.Gson
 import com.sameerasw.essentials.domain.model.UpdateInfo
+import com.sameerasw.essentials.utils.AppVersion
 import com.sameerasw.essentials.utils.AutoUpdateManagerHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 class UpdateRepository {
-    private companion object {
-        /** Plus: the fork whose releases this build updates from. */
-        const val PLUS_REPO = "Kingexplosion707/essentials-plus"
-    }
-
     suspend fun checkForUpdates(
         context: Context,
         isPreReleaseCheckEnabled: Boolean,
@@ -32,15 +29,15 @@ class UpdateRepository {
         withContext(Dispatchers.IO) {
             // Plus: Essentials Plus updates come from its own GitHub releases only (the original's
             // builds are signed with another key and can't install over it).
-            if (PLUS_REPO.isEmpty() && !isPreReleaseCheckEnabled) {
+            if (APP_REPO == ORIGINAL_REPO && !isPreReleaseCheckEnabled) {
                 try {
                     val autoUpdateHelper = AutoUpdateManagerHelper(context)
                     val updateFeatures =
-                        autoUpdateHelper.checkForUpdate("https://sameerasw.com/essentials-update.json")
+                        autoUpdateHelper.checkForUpdate(UPDATE_JSON_URL)
 
                     if (updateFeatures != null && updateFeatures.latestversion.isNotEmpty()) {
                         val latestVersion = updateFeatures.latestversion
-                        val hasUpdate = isNewerVersion(currentVersion, latestVersion)
+                        val hasUpdate = AppVersion.isNewer(currentVersion, latestVersion)
                         return@withContext UpdateInfo(
                             versionName = latestVersion,
                             releaseNotes = updateFeatures.changelog,
@@ -62,144 +59,113 @@ class UpdateRepository {
                 }
             }
 
-            checkForUpdatesFromGitHub(isPreReleaseCheckEnabled, currentVersion)
+            checkForUpdatesFromGitHub(APP_REPO, isPreReleaseCheckEnabled, currentVersion)
         }
 
-    private suspend fun checkForUpdatesFromGitHub(
+    suspend fun checkForWearUpdate(
         isPreReleaseCheckEnabled: Boolean,
         currentVersion: String,
     ): UpdateInfo? =
         withContext(Dispatchers.IO) {
-            try {
-                val urlString =
-                    if (isPreReleaseCheckEnabled) {
-                        "https://api.github.com/repos/${PLUS_REPO.ifEmpty { "sameerasw/essentials" }}/releases"
-                    } else {
-                        "https://api.github.com/repos/${PLUS_REPO.ifEmpty { "sameerasw/essentials" }}/releases/latest"
-                    }
-
-                val url = URL(urlString)
-                val connection = url.openConnection() as HttpURLConnection
-
-                if (connection.responseCode != 200) {
-                    return@withContext null
-                }
-
-                val releaseData = connection.inputStream.bufferedReader().readText()
-
-                val release: Map<String, Any>? =
-                    if (isPreReleaseCheckEnabled) {
-                        val releases =
-                            Gson()
-                                .fromJson(releaseData, Array<Any>::class.java)
-                                .filterIsInstance<Map<String, Any>>()
-
-                        releases.maxByOrNull { rel ->
-                            val tagName = (rel["tag_name"] as? String)?.removePrefix("v") ?: "0.0.0"
-                            SemanticVersion.parse(tagName)
-                        }
-                    } else {
-                        Gson().fromJson(releaseData, Map::class.java) as? Map<String, Any>
-                    }
-
-                if (release == null) return@withContext null
-
-                val latestVersion = (release["tag_name"] as? String)?.removePrefix("v") ?: "0.0"
-                val body = release["body"] as? String ?: ""
-                val releaseUrl = release["html_url"] as? String ?: ""
-                val assets = (release["assets"] as? List<*>)?.filterIsInstance<Map<String, Any>>()
-                val downloadUrl =
-                    assets
-                        ?.firstOrNull { it["name"].toString() == "app-release.apk" }
-                        ?.get("browser_download_url") as? String
-                        ?: assets
-                            ?.firstOrNull { it["name"].toString().endsWith(".apk") }
-                            ?.get("browser_download_url") as? String
-                        ?: ""
-
-                val hasUpdate = isNewerVersion(currentVersion, latestVersion)
-
-                UpdateInfo(
-                    versionName = latestVersion,
-                    releaseNotes = body,
-                    downloadUrl = downloadUrl,
-                    releaseUrl = releaseUrl,
-                    isUpdateAvailable = hasUpdate,
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
-            }
+            val fromWebsite = if (isPreReleaseCheckEnabled) null else fetchWearFromWebsite(currentVersion)
+            fromWebsite ?: checkForUpdatesFromGitHub(WEAR_REPO, isPreReleaseCheckEnabled, currentVersion)
         }
 
-    private fun isNewerVersion(
-        current: String,
-        latest: String,
-    ): Boolean =
+    private fun fetchWearFromWebsite(currentVersion: String): UpdateInfo? =
         try {
-            // Plus: Essentials Plus builds are numbered (…-plus.N): a higher number is newer.
-            val plusCurrent = current.substringAfterLast("-plus.", "").toIntOrNull()
-            val plusLatest = latest.substringAfterLast("-plus.", "").toIntOrNull()
-            when {
-                plusCurrent != null && plusLatest != null -> plusLatest > plusCurrent
-                plusLatest != null -> true
-                else -> SemanticVersion.parse(latest) > SemanticVersion.parse(current)
+            fetchText(UPDATE_JSON_URL)?.let { text ->
+                JSONObject(text).optJSONObject("wear")?.let { wear ->
+                    val latestVersion = wear.optString("latest_version")
+                    val downloadUrl = wear.optString("apk_url")
+                    if (latestVersion.isEmpty() || downloadUrl.isEmpty()) {
+                        null
+                    } else {
+                        UpdateInfo(
+                            versionName = latestVersion,
+                            releaseNotes = wear.optString("changelog"),
+                            downloadUrl = downloadUrl,
+                            releaseUrl = wear.optString("changelog"),
+                            isUpdateAvailable = AppVersion.isNewer(currentVersion, latestVersion),
+                            sha256 = wear.optString("sha256").ifEmpty { null },
+                        )
+                    }
+                }
             }
         } catch (e: Exception) {
-            latest != current
+            e.printStackTrace()
+            null
         }
 
-    private data class SemanticVersion(
-        val major: Int,
-        val minor: Int,
-        val patch: Int,
-        val preRelease: String? = null,
-    ) : Comparable<SemanticVersion> {
-        override fun compareTo(other: SemanticVersion): Int {
-            if (major != other.major) return major - other.major
-            if (minor != other.minor) return minor - other.minor
-            if (patch != other.patch) return patch - other.patch
-
-            // Version with pre-release is LOWER than version without (e.g. 1.0.0-beta < 1.0.0)
-            if (preRelease == null && other.preRelease != null) return 1
-            if (preRelease != null && other.preRelease == null) return -1
-
-            // Compare pre-release strings naturally if both exist
-            // (e.g. beta.1 < beta.2) - String comparison matches lexical order
-            if (preRelease != null && other.preRelease != null) {
-                return preRelease.compareTo(other.preRelease)
+    private fun fetchText(url: String): String? {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = TIMEOUT_MS
+        connection.readTimeout = TIMEOUT_MS
+        return try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                null
+            } else {
+                connection.inputStream.bufferedReader().use { it.readText() }
             }
-
-            return 0
+        } finally {
+            connection.disconnect()
         }
+    }
 
-        companion object {
-            /**
-             * Executes the parse operation.
-             *
-             * @param versionInfo [String] Target version info.
-             * @return The resulting SemanticVersion data.
-             */
-            fun parse(versionInfo: String): SemanticVersion {
-                try {
-                    // Remove "v" prefix if present
-                    val version = versionInfo.removePrefix("v")
-
-                    // Split into main parts and pre-release parts (e.g. "8.1-beta.1")
-                    val parts = version.split("-", limit = 2)
-                    val baseParts = parts[0].split(".")
-
-                    val major = baseParts.getOrNull(0)?.toIntOrNull() ?: 0
-                    val minor = baseParts.getOrNull(1)?.toIntOrNull() ?: 0
-                    val patch = baseParts.getOrNull(2)?.toIntOrNull() ?: 0
-
-                    val preRelease = if (parts.size > 1) parts[1] else null
-
-                    return SemanticVersion(major, minor, patch, preRelease)
-                } catch (e: Exception) {
-                    return SemanticVersion(0, 0, 0)
-                }
+    private fun checkForUpdatesFromGitHub(
+        repository: String,
+        isPreReleaseCheckEnabled: Boolean,
+        currentVersion: String,
+    ): UpdateInfo? =
+        try {
+            val suffix = if (isPreReleaseCheckEnabled) "releases" else "releases/latest"
+            fetchText("https://api.github.com/repos/$repository/$suffix")?.let { data ->
+                val release =
+                    if (isPreReleaseCheckEnabled) {
+                        val releases = JSONArray(data)
+                        (0 until releases.length())
+                            .map { releases.getJSONObject(it) }
+                            .filterNot { it.optBoolean("draft") }
+                            .maxWithOrNull(compareBy(AppVersion.versionOrder) { it.optString("tag_name") })
+                    } else {
+                        JSONObject(data)
+                    }
+                release?.let { toUpdateInfo(it, repository, currentVersion) }
             }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
         }
+
+    private fun toUpdateInfo(
+        release: JSONObject,
+        repository: String,
+        currentVersion: String,
+    ): UpdateInfo {
+        val latestVersion = release.optString("tag_name").removePrefix("v")
+        val assetArray = release.optJSONArray("assets") ?: JSONArray()
+        val assets = (0 until assetArray.length()).map { assetArray.getJSONObject(it) }
+        val apk =
+            assets.firstOrNull { it.optString("name") == "app-release.apk" }
+                ?: assets.firstOrNull { it.optString("name").endsWith(".apk") }
+
+        return UpdateInfo(
+            versionName = latestVersion,
+            releaseNotes = release.optString("body"),
+            downloadUrl = apk?.optString("browser_download_url").orEmpty(),
+            releaseUrl = release.optString("html_url").ifEmpty { "https://github.com/$repository/releases" },
+            isUpdateAvailable = AppVersion.isNewer(currentVersion, latestVersion),
+            sha256 = apk?.optString("digest")?.removePrefix("sha256:")?.takeIf { it.length == SHA256_LENGTH },
+        )
+    }
+
+    private companion object {
+        const val UPDATE_JSON_URL = "https://sameerasw.com/essentials-update.json"
+        const val ORIGINAL_REPO = "sameerasw/essentials"
+
+        /** Plus: the fork whose releases this build updates from. */
+        const val APP_REPO = "Kingexplosion707/essentials-plus"
+        const val WEAR_REPO = "sameerasw/essentials-wear"
+        const val TIMEOUT_MS = 15_000
+        const val SHA256_LENGTH = 64
     }
 }

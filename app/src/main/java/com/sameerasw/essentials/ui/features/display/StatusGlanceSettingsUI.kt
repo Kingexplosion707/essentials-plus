@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -67,6 +65,9 @@ import com.sameerasw.essentials.ui.core.sheets.SoundModeSettingsSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetModeSettingsSheet
 import com.sameerasw.essentials.ui.features.apps.sheets.KeyboardSelectionSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetVolumeSettingsSheet
+import com.sameerasw.essentials.ui.features.automation.components.ActionPickerHeader
+import com.sameerasw.essentials.ui.features.automation.components.copyAction
+import com.sameerasw.essentials.ui.features.automation.sheets.ExternalAppSettingsSheet
 import com.sameerasw.essentials.ui.features.display.sheets.StatusGlanceBatteryOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.StatusGlanceCalendarOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.system.LikeSongSettingsSheet
@@ -76,6 +77,7 @@ import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.utils.ShellUtils
 import com.sameerasw.essentials.viewmodels.MainViewModel
+import androidx.compose.foundation.rememberScrollState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -94,8 +96,8 @@ fun StatusGlanceSettingsUI(
 
     var requestingPermissionsFor by remember { mutableStateOf<Pair<Int, List<String>>?>(null) }
     var showMediaAppSelectionSheet by remember { mutableStateOf(false) }
-    var showBatteryOptionsSheet by remember { mutableStateOf(false) }
-    var showCalendarOptionsSheet by remember { mutableStateOf(false) }
+    var showBatteryOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("status_glance_battery_options_") == true) }
+    var showCalendarOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("status_glance_calendar_options_") == true || highlightSetting?.startsWith("island_visibility_calendar_") == true) }
 
     var pickingActionForGesture by remember { mutableStateOf<String?>(null) }
     var activeConfigGesture by remember { mutableStateOf<String?>(null) }
@@ -111,6 +113,7 @@ fun StatusGlanceSettingsUI(
     var showSometimesEssentialsSettings by remember { mutableStateOf(false) }
     var showFreezeTagSettings by remember { mutableStateOf(false) }
     var showOpenAppSettings by remember { mutableStateOf(false) }
+    var showExternalAppSettings by remember { mutableStateOf(false) }
     var showOpenActivitySettings by remember { mutableStateOf(false) }
     var showFreezeAppsSettings by remember { mutableStateOf(false) }
     var temporarySelectedAppsForAction by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -199,7 +202,7 @@ fun StatusGlanceSettingsUI(
                         viewModel.setStatusGlanceEnabled(isChecked)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "status_glance_enabled"),
+                modifier = Modifier.highlight("status_glance_enabled", highlightSetting),
             )
         }
 
@@ -234,12 +237,14 @@ fun StatusGlanceSettingsUI(
                             iconRes = R.drawable.rounded_center_focus_strong_24,
                             isChecked = viewModel.isStatusGlanceOrientationProfiles.value,
                             onCheckedChange = { viewModel.setStatusGlanceOrientationProfiles(it) },
+                            modifier = Modifier.highlight("foldable_orientation_profiles_title_3", highlightSetting),
                         )
                         IconToggleItem(
                             title = stringResource(R.string.foldable_hide_current_orientation_title),
                             iconRes = R.drawable.rounded_visibility_off_24,
                             isChecked = viewModel.isStatusGlanceHiddenInCurrentOrientation.value,
                             onCheckedChange = { viewModel.setStatusGlanceHiddenInCurrentOrientation(it) },
+                            modifier = Modifier.highlight("foldable_hide_current_orientation_title_3", highlightSetting),
                         )
                     }
                     IconToggleItem(
@@ -251,7 +256,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.autoDetectStatusGlancePosition(context)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_auto_detect"),
+                        modifier = Modifier.highlight("status_glance_auto_detect", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -265,6 +270,7 @@ fun StatusGlanceSettingsUI(
                         increment = 1f,
                         iconRes = R.drawable.rounded_border_left_24,
                         valueFormatter = { "${it.toInt()}%" },
+                        modifier = Modifier.highlight("status_glance_offset_x_title", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -278,6 +284,7 @@ fun StatusGlanceSettingsUI(
                         increment = 0.5f,
                         iconRes = R.drawable.rounded_border_top_24,
                         valueFormatter = { "%.1f%%".format(it) },
+                        modifier = Modifier.highlight("status_glance_offset_y_title", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -291,6 +298,7 @@ fun StatusGlanceSettingsUI(
                         increment = 10f,
                         iconRes = R.drawable.rounded_arrows_outward_24,
                         valueFormatter = { "${it.toInt()} dp" },
+                        modifier = Modifier.highlight("status_glance_max_width_title", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -304,6 +312,7 @@ fun StatusGlanceSettingsUI(
                         increment = 1f,
                         iconRes = R.drawable.rounded_mobile_text_24,
                         valueFormatter = { "${it.toInt()} sp" },
+                        modifier = Modifier.highlight("status_glance_font_size_title_2", highlightSetting),
                     )
                 }
 
@@ -326,7 +335,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceShowFlashlight(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_show_flashlight"),
+                        modifier = Modifier.highlight("status_glance_show_flashlight", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -346,7 +355,7 @@ fun StatusGlanceSettingsUI(
                         onSettingsClick = {
                             showCalendarOptionsSheet = true
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_show_calendar"),
+                        modifier = Modifier.highlight("status_glance_show_calendar", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -366,7 +375,7 @@ fun StatusGlanceSettingsUI(
                         onSettingsClick = {
                             showMediaAppSelectionSheet = true
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_show_media"),
+                        modifier = Modifier.highlight("status_glance_show_media", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -377,7 +386,18 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceShowTime(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_show_time"),
+                        modifier = Modifier.highlight("status_glance_show_time", highlightSetting),
+                    )
+
+                    IconToggleItem(
+                        title = stringResource(R.string.island_time_show_seconds_title),
+                        iconRes = R.drawable.rounded_schedule_24,
+                        isChecked = viewModel.isStatusGlanceShowSeconds.value,
+                        onCheckedChange = {
+                            HapticUtil.performUIHaptic(view)
+                            viewModel.setStatusGlanceShowSeconds(it)
+                        },
+                        modifier = Modifier.highlight("status_glance_show_seconds", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -391,7 +411,7 @@ fun StatusGlanceSettingsUI(
                         onSettingsClick = {
                             showBatteryOptionsSheet = true
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_show_battery"),
+                        modifier = Modifier.highlight("status_glance_show_battery", highlightSetting),
                     )
                 }
 
@@ -421,7 +441,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             pickingActionForGesture = "tap"
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_tap_action"),
+                        modifier = Modifier.highlight("status_glance_tap_action", highlightSetting),
                     )
 
                     val doubleTapAction = viewModel.statusGlanceDoubleTapAction.value
@@ -434,7 +454,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             pickingActionForGesture = "double_tap"
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_double_tap_action"),
+                        modifier = Modifier.highlight("status_glance_double_tap_action", highlightSetting),
                     )
 
                     val longPressAction = viewModel.statusGlanceLongPressAction.value
@@ -447,7 +467,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             pickingActionForGesture = "long_press"
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_long_press_action"),
+                        modifier = Modifier.highlight("status_glance_long_press_action", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -455,6 +475,7 @@ fun StatusGlanceSettingsUI(
                         title = stringResource(R.string.status_glance_action_swipe_right_title),
                         description = stringResource(R.string.status_glance_action_swipe_right_desc),
                         showToggle = false,
+                        modifier = Modifier.highlight("status_glance_action_swipe_right_title", highlightSetting),
                     )
                 }
 
@@ -478,7 +499,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceBoldText(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_bold_text"),
+                        modifier = Modifier.highlight("status_glance_bold_text", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -490,7 +511,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceBackgroundPill(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_background_pill"),
+                        modifier = Modifier.highlight("status_glance_background_pill", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -502,7 +523,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceAlbumArtColors(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_album_art_colors"),
+                        modifier = Modifier.highlight("status_glance_album_art_colors", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -513,7 +534,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceHideInQuickSettings(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_hide_in_quick_settings"),
+                        modifier = Modifier.highlight("status_glance_hide_in_quick_settings", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -525,7 +546,7 @@ fun StatusGlanceSettingsUI(
                             HapticUtil.performUIHaptic(view)
                             viewModel.setStatusGlanceHideWhenLocked(it)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "status_glance_hide_when_locked"),
+                        modifier = Modifier.highlight("status_glance_hide_when_locked", highlightSetting),
                     )
                 }
 
@@ -581,20 +602,34 @@ fun StatusGlanceSettingsUI(
 
         EssentialsBottomSheet(
             onDismissRequest = { pickingActionForGesture = null },
+            scrollState = rememberScrollState(),
         ) {
             Column(
                 modifier = Modifier
                     .padding(16.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TranslatableText(
-                    stringResId = R.string.status_glance_action_pick_title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                ActionPickerHeader(
+                    categories = remember { ActionRegistry.getCategories(screenOnOnly = false) },
+                    onPaste = { action ->
+                        applyActionForGesture(currentGesture, action)
+                        pickingActionForGesture = null
+                        val missing = getMissingPermissionsHelper(action)
+                        if (missing.isNotEmpty()) {
+                            permissionKeysToShow = missing
+                            permissionFeatureTitle = action.title
+                            showPermissionSheet = true
+                        }
+                    },
+                ) {
+                    TranslatableText(
+                        stringResId = R.string.status_glance_action_pick_title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
 
                 RoundedCardContainer(spacing = 2.dp) {
                     RemapActionItem(
@@ -636,6 +671,10 @@ fun StatusGlanceSettingsUI(
                             val isSelected =
                                 currentAction != null && currentAction::class == resolvedAction::class
                             val missing = getMissingPermissionsHelper(resolvedAction)
+                            val needsTarget =
+                                (resolvedAction is Action.OpenActivity && resolvedAction.className.isBlank()) ||
+                                    (resolvedAction is Action.OpenApp && resolvedAction.packageName.isBlank()) ||
+                                    (resolvedAction is Action.ExternalApp && !resolvedAction.isSet)
 
                             fun showMissingPermissionSheet() {
                                 permissionKeysToShow = missing
@@ -651,11 +690,27 @@ fun StatusGlanceSettingsUI(
                                     resolvedAction is Action.ToggleFlashlight ||
                                     resolvedAction is Action.LikeCurrentSong,
                                 onClick = {
+                                    if (needsTarget && missing.isEmpty()) {
+                                        activeConfigGesture = currentGesture
+                                        configAction = resolvedAction
+                                        pickingActionForGesture = null
+                                        when (resolvedAction) {
+                                            is Action.OpenActivity -> showOpenActivitySettings = true
+                                            is Action.ExternalApp -> showExternalAppSettings = true
+                                            else -> showOpenAppSettings = true
+                                        }
+                                        return@RemapActionItem
+                                    }
                                     applyActionForGesture(currentGesture, resolvedAction)
                                     pickingActionForGesture = null
                                     if (missing.isNotEmpty()) {
                                         showMissingPermissionSheet()
                                     }
+                                },
+                                onCopyClick = { copyAction(context, resolvedAction) },
+                                onRemoveClick = {
+                                    applyActionForGesture(currentGesture, null)
+                                    pickingActionForGesture = null
                                 },
                                 onSettingsClick = {
                                     activeConfigGesture = currentGesture
@@ -681,6 +736,7 @@ fun StatusGlanceSettingsUI(
                                         is Action.SetMode -> showSetModeSettings = true
                                         is Action.SometimesEssentials -> showSometimesEssentialsSettings = true
                                         is Action.FreezeTag -> showFreezeTagSettings = true
+                                        is Action.ExternalApp -> showExternalAppSettings = true
                                         is Action.OpenApp -> showOpenAppSettings = true
                                         is Action.OpenActivity -> showOpenActivitySettings = true
                                         is Action.FreezeApps -> {
@@ -739,6 +795,7 @@ fun StatusGlanceSettingsUI(
                         description = stringResource(R.string.flashlight_fade_desc),
                         isChecked = viewModel.isFlashlightFadeEnabled.value,
                         onCheckedChange = { viewModel.setFlashlightFadeEnabled(it, context) },
+                        modifier = Modifier.highlight("flashlight_fade_title_2", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -749,6 +806,7 @@ fun StatusGlanceSettingsUI(
                         onCheckedChange = {
                             viewModel.setFlashlightAlwaysTurnOffEnabled(it, context)
                         },
+                        modifier = Modifier.highlight("flashlight_always_off_title_2", highlightSetting),
                     )
                 }
 
@@ -872,6 +930,18 @@ fun StatusGlanceSettingsUI(
             onDismiss = { showFreezeTagSettings = false },
             onSave = { newAction ->
                 showFreezeTagSettings = false
+                applyActionForGesture(activeConfigGesture, newAction)
+                configAction = null
+            },
+        )
+    }
+
+    if (showExternalAppSettings && configAction is Action.ExternalApp) {
+        ExternalAppSettingsSheet(
+            initialAction = configAction as Action.ExternalApp,
+            onDismiss = { showExternalAppSettings = false },
+            onSave = { newAction ->
+                showExternalAppSettings = false
                 applyActionForGesture(activeConfigGesture, newAction)
                 configAction = null
             },

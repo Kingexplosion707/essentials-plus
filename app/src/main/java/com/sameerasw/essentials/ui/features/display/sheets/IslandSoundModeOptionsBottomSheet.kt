@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,10 +22,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -38,6 +41,7 @@ fun IslandSoundModeOptionsBottomSheet(
 
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = rememberScrollState(),
     ) {
         Column(
             modifier =
@@ -66,8 +70,16 @@ fun IslandSoundModeOptionsBottomSheet(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setIslandSoundModeKeepIcon(checked)
                     },
+                    modifier = Modifier.highlight("island_sound_mode_options_island_sound_mode_keep_icon_title"),
+                )
+                IslandPrefToggle(
+                    settingKey = SettingsRepository.KEY_ISLAND_SOUND_MODE_VIBRATE_SHAKE,
+                    iconRes = R.drawable.rounded_mobile_vibrate_24,
+                    title = stringResource(R.string.island_sound_mode_vibrate_shake_title),
+                    defaultValue = false,
                 )
             }
+            IslandVisibilityOptions("sound_mode")
         }
     }
 }

@@ -115,9 +115,9 @@ fun NotificationLightingSettingsUI(
         )
     }
 
-    var indicatorX by remember { mutableFloatStateOf(viewModel.notificationLightingIndicatorX.value) }
-    var indicatorY by remember { mutableFloatStateOf(viewModel.notificationLightingIndicatorY.value) }
-    var indicatorScale by remember { mutableFloatStateOf(viewModel.notificationLightingIndicatorScale.value) }
+    var indicatorX by remember { mutableFloatStateOf(viewModel.lighting.indicatorX.value) }
+    var indicatorY by remember { mutableFloatStateOf(viewModel.lighting.indicatorY.value) }
+    var indicatorScale by remember { mutableFloatStateOf(viewModel.lighting.indicatorScale.value) }
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -154,6 +154,7 @@ fun NotificationLightingSettingsUI(
                 onCheckedChange = { checked ->
                     viewModel.setNotificationLightingEnabled(checked, context)
                 },
+                modifier = Modifier.highlight("feat_notification_lighting_title", highlightSetting),
             )
         }
 
@@ -168,7 +169,7 @@ fun NotificationLightingSettingsUI(
                     viewModel.setOnlyShowWhenScreenOff(checked, context)
                 },
                 enabled = isNotificationLightingEnabled,
-                modifier = Modifier.highlight(highlightSetting == "only_screen_off"),
+                modifier = Modifier.highlight("only_screen_off", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_notifications_off_24,
@@ -177,7 +178,7 @@ fun NotificationLightingSettingsUI(
                 onCheckedChange = { checked ->
                     viewModel.setSkipSilentNotifications(checked, context)
                 },
-                modifier = Modifier.highlight(highlightSetting == "skip_silent_notifications"),
+                modifier = Modifier.highlight("skip_silent_notifications", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.outline_circle_notifications_24,
@@ -186,7 +187,7 @@ fun NotificationLightingSettingsUI(
                 onCheckedChange = { checked ->
                     viewModel.setSkipPersistentNotifications(checked, context)
                 },
-                modifier = Modifier.highlight(highlightSetting == "skip_persistent_notifications"),
+                modifier = Modifier.highlight("skip_persistent_notifications", highlightSetting),
             )
         }
 
@@ -224,7 +225,7 @@ fun NotificationLightingSettingsUI(
         )
 
         NotificationLightingStylePicker(
-            selectedStyle = viewModel.notificationLightingStyle.value,
+            selectedStyle = viewModel.lighting.style.value,
             onStyleSelected = { style ->
                 if (style == NotificationLightingStyle.SYSTEM && !ShellUtils.hasPermission(context)) {
                     showPermissionsSheet = true
@@ -232,18 +233,15 @@ fun NotificationLightingSettingsUI(
                 }
                 viewModel.setNotificationLightingStyle(style, context)
                 if (style.usesRestrictedColorModes &&
-                    viewModel.notificationLightingColorMode.value == NotificationLightingColorMode.CUSTOM
+                    viewModel.lighting.colorMode.value == NotificationLightingColorMode.CUSTOM
                 ) {
-                    viewModel.setNotificationLightingColorMode(
-                        NotificationLightingColorMode.SYSTEM,
-                        context,
-                    )
+                    viewModel.lighting.setColorMode(NotificationLightingColorMode.SYSTEM)
                 }
                 viewModel.triggerNotificationLighting(context)
             },
         )
 
-        val style = viewModel.notificationLightingStyle.value
+        val style = viewModel.lighting.style.value
 
         // System Mode Sector (Only for SYSTEM style)
         if (style == NotificationLightingStyle.SYSTEM) {
@@ -255,15 +253,15 @@ fun NotificationLightingSettingsUI(
             )
 
             NotificationLightingSystemModePicker(
-                selectedMode = viewModel.notificationLightingSystemMode.intValue,
+                selectedMode = viewModel.lighting.systemMode.intValue,
                 onModeSelected = { mode ->
-                    viewModel.setNotificationLightingSystemMode(mode, context)
+                    viewModel.lighting.setSystemMode(mode)
                     viewModel.triggerNotificationLightingSystem(context)
                 },
             )
 
             // Show placement sliders for custom system ripple
-            if (viewModel.notificationLightingSystemMode.intValue == 2) {
+            if (viewModel.lighting.systemMode.intValue == 2) {
                 TranslatableText(
                     stringResId = R.string.notification_lighting_indicator_adjustment_section,
                     style = MaterialTheme.typography.titleMedium,
@@ -283,8 +281,9 @@ fun NotificationLightingSettingsUI(
                         valueRange = 0f..100f,
                         valueFormatter = { "%.1f%%".format(it) },
                         onValueChangeFinished = {
-                            viewModel.saveNotificationLightingIndicatorX(context, indicatorX)
+                            viewModel.lighting.setIndicatorX(indicatorX)
                         },
+                        modifier = Modifier.highlight("notification_lighting_h_pos_title", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -298,8 +297,9 @@ fun NotificationLightingSettingsUI(
                         valueRange = 0f..100f,
                         valueFormatter = { "%.1f%%".format(it) },
                         onValueChangeFinished = {
-                            viewModel.saveNotificationLightingIndicatorY(context, indicatorY)
+                            viewModel.lighting.setIndicatorY(indicatorY)
                         },
+                        modifier = Modifier.highlight("notification_lighting_v_pos_title", highlightSetting),
                     )
                 }
             }
@@ -339,7 +339,7 @@ fun NotificationLightingSettingsUI(
                             viewModel.removePreviewOverlay(context)
                         }
                     },
-                    modifier = Modifier.highlight(highlightSetting == "corner_radius"),
+                    modifier = Modifier.highlight("corner_radius", highlightSetting),
                 )
 
                 if (style == NotificationLightingStyle.STROKE) {
@@ -356,7 +356,7 @@ fun NotificationLightingSettingsUI(
                                 newValue,
                             )
                         },
-                        modifier = Modifier.highlight(highlightSetting == "stroke_thickness"),
+                        modifier = Modifier.highlight("stroke_thickness", highlightSetting),
                         valueRange = 1f..20f,
                         valueFormatter = { "%.1f".format(it) },
                         onValueChangeFinished = {
@@ -399,6 +399,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.dash.saveThickness(viewModel.dash.thickness.floatValue)
                         previewDash()
                     },
+                    modifier = Modifier.highlight("notification_lighting_stroke_thickness_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -415,6 +416,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.dash.saveLength(viewModel.dash.length.floatValue)
                         previewDash()
                     },
+                    modifier = Modifier.highlight("notification_lighting_dash_length_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -431,6 +433,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.dash.saveGlow(viewModel.dash.glow.floatValue)
                         previewDash()
                     },
+                    modifier = Modifier.highlight("notification_lighting_dash_glow_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -447,6 +450,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.dash.saveGlowLength(viewModel.dash.glowLength.floatValue)
                         previewDash()
                     },
+                    modifier = Modifier.highlight("notification_lighting_dash_glow_length_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -459,11 +463,12 @@ fun NotificationLightingSettingsUI(
                     valueRange = 0f..90f,
                     increment = 5f,
                     valueFormatter = { "%.0f%%".format(it) },
-                    enabled = viewModel.notificationLightingPulseCount.value > 1f,
+                    enabled = viewModel.lighting.pulseCount.value > 1f,
                     onValueChangeFinished = {
                         viewModel.dash.saveOverlap(viewModel.dash.overlap.floatValue)
                         previewDash()
                     },
+                    modifier = Modifier.highlight("notification_lighting_pulse_overlap_title", highlightSetting),
                 )
             }
         }
@@ -479,11 +484,11 @@ fun NotificationLightingSettingsUI(
 
             RoundedCardContainer(modifier = Modifier) {
                 GlowSidesPicker(
-                    selectedSides = viewModel.notificationLightingGlowSides.value,
+                    selectedSides = viewModel.lighting.glowSides.value,
                     onSideToggled = { side, isChecked ->
-                        val current = viewModel.notificationLightingGlowSides.value.toMutableSet()
+                        val current = viewModel.lighting.glowSides.value.toMutableSet()
                         if (isChecked) current.add(side) else current.remove(side)
-                        viewModel.setNotificationLightingGlowSides(current, context)
+                        viewModel.lighting.setGlowSides(current)
                         viewModel.triggerNotificationLighting(context)
                     },
                 )
@@ -512,6 +517,7 @@ fun NotificationLightingSettingsUI(
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_glow_spread_title", highlightSetting),
                 )
             }
         }
@@ -527,13 +533,13 @@ fun NotificationLightingSettingsUI(
 
             RoundedCardContainer(modifier = Modifier) {
                 SweepPositionPicker(
-                    selectedPosition = viewModel.notificationLightingSweepPosition.value,
+                    selectedPosition = viewModel.lighting.sweepPosition.value,
                     onPositionSelected = { pos ->
-                        viewModel.setNotificationLightingSweepPosition(pos, context)
+                        viewModel.lighting.setSweepPosition(pos)
                         viewModel.triggerNotificationLightingForSweep(
                             context,
                             pos,
-                            viewModel.notificationLightingSweepThickness.floatValue,
+                            viewModel.lighting.sweepThickness.floatValue,
                         )
                         // Auto remove preview
                         coroutineScope.launch {
@@ -546,23 +552,24 @@ fun NotificationLightingSettingsUI(
                 IconToggleItem(
                     iconRes = R.drawable.rounded_interests_24,
                     title = stringResource(R.string.notification_lighting_sweep_random_shapes_title),
-                    isChecked = viewModel.notificationLightingSweepRandomShapes.value,
+                    isChecked = viewModel.lighting.sweepRandomShapes.value,
                     onCheckedChange = { checked ->
-                        viewModel.saveNotificationLightingSweepRandomShapes(context, checked)
+                        viewModel.lighting.setSweepRandomShapes(checked)
                         HapticUtil.performSliderHaptic(view)
                         viewModel.triggerNotificationLightingForSweep(
                             context,
-                            viewModel.notificationLightingSweepPosition.value,
-                            viewModel.notificationLightingSweepThickness.floatValue,
+                            viewModel.lighting.sweepPosition.value,
+                            viewModel.lighting.sweepThickness.floatValue,
                         )
                         coroutineScope.launch {
                             delay(5000)
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_sweep_random_shapes_title", highlightSetting),
                 )
 
-                if (viewModel.notificationLightingSweepRandomShapes.value) {
+                if (viewModel.lighting.sweepRandomShapes.value) {
                     FeatureCard(
                         title = stringResource(R.string.notification_lighting_sweep_select_shapes_title),
                         description = stringResource(R.string.notification_lighting_sweep_select_shapes_desc),
@@ -575,33 +582,32 @@ fun NotificationLightingSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             showSweepShapesSheet = true
                         },
+                        modifier = Modifier.highlight("notification_lighting_sweep_select_shapes_title", highlightSetting),
                     )
                 }
 
                 ConfigSliderItem(
                     title = stringResource(R.string.notification_lighting_sweep_thickness_title),
-                    value = viewModel.notificationLightingSweepThickness.floatValue,
+                    value = viewModel.lighting.sweepThickness.floatValue,
                     onValueChange = { newValue ->
-                        viewModel.notificationLightingSweepThickness.floatValue = newValue
+                        viewModel.lighting.sweepThickness.floatValue = newValue
                         HapticUtil.performSliderHaptic(view)
                         viewModel.triggerNotificationLightingForSweep(
                             context,
-                            viewModel.notificationLightingSweepPosition.value,
+                            viewModel.lighting.sweepPosition.value,
                             newValue,
                         )
                     },
                     valueRange = 1f..50f,
                     valueFormatter = { "%.1f".format(it) },
                     onValueChangeFinished = {
-                        viewModel.saveNotificationLightingSweepThickness(
-                            context,
-                            viewModel.notificationLightingSweepThickness.floatValue,
-                        )
+                        viewModel.lighting.setSweepThickness(viewModel.lighting.sweepThickness.floatValue)
                         coroutineScope.launch {
                             delay(5000)
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_sweep_thickness_title", highlightSetting),
                 )
             }
         }
@@ -646,6 +652,7 @@ fun NotificationLightingSettingsUI(
                                 Intent(context, RipplePositionPickerActivity::class.java),
                             )
                         },
+                        modifier = Modifier.highlight("notification_lighting_ripple_position_pick_title", highlightSetting),
                     )
                 }
             }
@@ -667,6 +674,7 @@ fun NotificationLightingSettingsUI(
                         HapticUtil.performSliderHaptic(view)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_ripple_sparkle_title", highlightSetting),
                 )
 
                 if (viewModel.ripple.sparklesEnabled.value) {
@@ -684,6 +692,7 @@ fun NotificationLightingSettingsUI(
                             viewModel.ripple.saveSparkleCount(viewModel.ripple.sparkleCount.floatValue)
                             previewRipple()
                         },
+                        modifier = Modifier.highlight("notification_lighting_ripple_sparkle_count_title", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -700,6 +709,7 @@ fun NotificationLightingSettingsUI(
                             viewModel.ripple.saveSparkleSize(viewModel.ripple.sparkleSize.floatValue)
                             previewRipple()
                         },
+                        modifier = Modifier.highlight("notification_lighting_ripple_sparkle_size_title", highlightSetting),
                     )
                 }
 
@@ -717,6 +727,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.ripple.saveSpeed(viewModel.ripple.speed.floatValue)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_ripple_speed_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -734,6 +745,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.ripple.saveRepeatCount(viewModel.ripple.repeatCount.floatValue)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_ripple_repeat_count_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -751,6 +763,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.ripple.saveOverlap(viewModel.ripple.overlap.floatValue)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_pulse_overlap_title_2", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -767,6 +780,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.ripple.saveWaveSize(viewModel.ripple.waveSize.floatValue)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_ripple_wave_size_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -783,6 +797,7 @@ fun NotificationLightingSettingsUI(
                         viewModel.ripple.saveOpacity(viewModel.ripple.opacity.floatValue)
                         previewRipple()
                     },
+                    modifier = Modifier.highlight("notification_lighting_ripple_opacity_title", highlightSetting),
                 )
             }
         }
@@ -813,12 +828,13 @@ fun NotificationLightingSettingsUI(
                     valueRange = 0f..100f,
                     valueFormatter = { "%.1f%%".format(it) },
                     onValueChangeFinished = {
-                        viewModel.saveNotificationLightingIndicatorX(context, indicatorX)
+                        viewModel.lighting.setIndicatorX(indicatorX)
                         coroutineScope.launch {
                             delay(5000)
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_h_pos_title_2", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -837,12 +853,13 @@ fun NotificationLightingSettingsUI(
                     valueRange = 0f..100f,
                     valueFormatter = { "%.1f%%".format(it) },
                     onValueChangeFinished = {
-                        viewModel.saveNotificationLightingIndicatorY(context, indicatorY)
+                        viewModel.lighting.setIndicatorY(indicatorY)
                         coroutineScope.launch {
                             delay(5000)
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_v_pos_title_2", highlightSetting),
                 )
             }
 
@@ -870,25 +887,27 @@ fun NotificationLightingSettingsUI(
                     valueRange = 0.5f..3f,
                     valueFormatter = { "%.1fx".format(it) },
                     onValueChangeFinished = {
-                        viewModel.saveNotificationLightingIndicatorScale(context, indicatorScale)
+                        viewModel.lighting.setIndicatorScale(indicatorScale)
                         coroutineScope.launch {
                             delay(5000)
                             viewModel.removePreviewOverlay(context)
                         }
                     },
+                    modifier = Modifier.highlight("notification_lighting_scale_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
                     title = stringResource(R.string.notification_lighting_duration_title),
-                    value = viewModel.notificationLightingPulseDuration.value,
+                    value = viewModel.lighting.pulseDuration.value,
                     onValueChange = {
-                        viewModel.saveNotificationLightingPulseDuration(context, it)
+                        viewModel.lighting.setPulseDuration(it)
                         HapticUtil.performSliderHaptic(view)
                     },
                     valueRange = 1000f..10000f,
                     increment = 100f,
                     valueFormatter = { "%.1fs".format(it / 1000f) },
                     onValueChangeFinished = { viewModel.triggerNotificationLighting(context) },
+                    modifier = Modifier.highlight("notification_lighting_duration_title", highlightSetting),
                 )
             }
         }
@@ -909,9 +928,9 @@ fun NotificationLightingSettingsUI(
             RoundedCardContainer(modifier = Modifier) {
                 ConfigSliderItem(
                     title = stringResource(R.string.notification_lighting_pulse_count_title),
-                    value = viewModel.notificationLightingPulseCount.value,
+                    value = viewModel.lighting.pulseCount.value,
                     onValueChange = {
-                        viewModel.saveNotificationLightingPulseCount(context, it)
+                        viewModel.lighting.setPulseCount(it)
                         HapticUtil.performSliderHaptic(view)
                     },
                     valueRange = 1f..5f,
@@ -919,19 +938,21 @@ fun NotificationLightingSettingsUI(
                     increment = 1f,
                     valueFormatter = { "%.1f".format(it) },
                     onValueChangeFinished = { viewModel.triggerNotificationLighting(context) },
+                    modifier = Modifier.highlight("notification_lighting_pulse_count_title", highlightSetting),
                 )
 
                 ConfigSliderItem(
                     title = stringResource(R.string.notification_lighting_pulse_duration_title),
-                    value = viewModel.notificationLightingPulseDuration.value,
+                    value = viewModel.lighting.pulseDuration.value,
                     onValueChange = {
-                        viewModel.saveNotificationLightingPulseDuration(context, it)
+                        viewModel.lighting.setPulseDuration(it)
                         HapticUtil.performSliderHaptic(view)
                     },
                     valueRange = 100f..10000f,
                     increment = 100f,
                     valueFormatter = { "%.1fs".format(it / 1000f) },
                     onValueChangeFinished = { viewModel.triggerNotificationLighting(context) },
+                    modifier = Modifier.highlight("notification_lighting_pulse_duration_title", highlightSetting),
                 )
             }
         }
@@ -949,10 +970,10 @@ fun NotificationLightingSettingsUI(
                 modifier = Modifier,
             ) {
                 NotificationLightingColorModePicker(
-                    selectedMode = viewModel.notificationLightingColorMode.value,
+                    selectedMode = viewModel.lighting.colorMode.value,
                     onModeSelected = { mode ->
                         HapticUtil.performVirtualKeyHaptic(view)
-                        viewModel.setNotificationLightingColorMode(mode, context)
+                        viewModel.lighting.setColorMode(mode)
                         viewModel.triggerNotificationLighting(context)
                     },
                     options =
@@ -970,7 +991,7 @@ fun NotificationLightingSettingsUI(
                         },
                 )
 
-                if (viewModel.notificationLightingColorMode.value ==
+                if (viewModel.lighting.colorMode.value ==
                     NotificationLightingColorMode.APP_SPECIFIC
                 ) {
                     FeatureCard(
@@ -985,10 +1006,11 @@ fun NotificationLightingSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             showAppColorsSheet = true
                         },
+                        modifier = Modifier.highlight("app_colors_card_title", highlightSetting),
                     )
                 }
 
-                if (viewModel.notificationLightingColorMode.value == NotificationLightingColorMode.CUSTOM) {
+                if (viewModel.lighting.colorMode.value == NotificationLightingColorMode.CUSTOM) {
                     Column(
                         modifier =
                             Modifier
@@ -1054,7 +1076,7 @@ fun NotificationLightingSettingsUI(
 
                         val pages = allColors.chunked(21)
                         val pagerState = rememberPagerState(pageCount = { pages.size })
-                        val currentCustomColor = viewModel.notificationLightingCustomColor.intValue
+                        val currentCustomColor = viewModel.lighting.customColor.intValue
 
                         HorizontalPager(
                             state = pagerState,
@@ -1084,10 +1106,7 @@ fun NotificationLightingSettingsUI(
                                                 size = 36.dp,
                                                 onClick = {
                                                     HapticUtil.performVirtualKeyHaptic(view)
-                                                    viewModel.setNotificationLightingCustomColor(
-                                                        colorInt,
-                                                        context,
-                                                    )
+                                                    viewModel.lighting.setCustomColor(colorInt)
                                                     viewModel.triggerNotificationLighting(context)
                                                 },
                                             )
@@ -1152,7 +1171,7 @@ fun NotificationLightingSettingsUI(
                     onCheckedChange = { checked ->
                         viewModel.setAmbientDisplayEnabled(checked, context)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "ambient_display"),
+                    modifier = Modifier.highlight("ambient_display", highlightSetting),
                 )
                 if (viewModel.isAmbientDisplayEnabled.value) {
                     IconToggleItem(
@@ -1163,7 +1182,7 @@ fun NotificationLightingSettingsUI(
                         onCheckedChange = { checked ->
                             viewModel.setAmbientShowLockScreenEnabled(checked, context)
                         },
-                        modifier = Modifier.highlight(highlightSetting == "ambient_show_lock_screen"),
+                        modifier = Modifier.highlight("ambient_show_lock_screen", highlightSetting),
                     )
                 }
             }

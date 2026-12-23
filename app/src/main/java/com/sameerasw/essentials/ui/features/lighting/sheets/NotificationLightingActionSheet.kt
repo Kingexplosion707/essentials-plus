@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +48,9 @@ import com.sameerasw.essentials.ui.core.pickers.NotificationLightingColorModePic
 import com.sameerasw.essentials.ui.core.pickers.NotificationLightingStylePicker
 import com.sameerasw.essentials.ui.core.pickers.NotificationLightingSystemModePicker
 import com.sameerasw.essentials.ui.features.system.ColorCircle
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
+import androidx.compose.foundation.rememberScrollState
 
 private val presetColors =
     listOf(
@@ -69,13 +69,12 @@ fun NotificationLightingActionSheet(
     val context = LocalContext.current
     var draft by remember { mutableStateOf(initialAction) }
 
-    EssentialsBottomSheet(onDismissRequest = onDismiss) {
+    EssentialsBottomSheet(onDismissRequest = onDismiss, scrollState = rememberScrollState()) {
         Column(
             modifier =
                 Modifier
                     .padding(16.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TranslatableText(
@@ -152,6 +151,7 @@ fun NotificationLightingActionSheet(
                         steps = 3,
                         increment = 1f,
                         valueFormatter = { "${it.toInt()}" },
+                        modifier = Modifier.highlight("notification_lighting_action_notification_lighting_pulse_count_title"),
                     )
                     ConfigSliderItem(
                         title = stringResource(R.string.notification_lighting_pulse_duration_title),
@@ -160,6 +160,7 @@ fun NotificationLightingActionSheet(
                         valueRange = 100f..10000f,
                         increment = 100f,
                         valueFormatter = { "%.1fs".format(it / 1000f) },
+                        modifier = Modifier.highlight("notification_lighting_action_notification_lighting_pulse_duration_title"),
                     )
                 }
             }

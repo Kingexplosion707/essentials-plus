@@ -1,5 +1,6 @@
 package com.sameerasw.essentials.island.plugins.navigation
 
+import com.sameerasw.essentials.island.ui.IslandMotion
 import com.sameerasw.essentials.island.ui.components.islandAccent
 
 import androidx.compose.material3.MaterialTheme
@@ -26,16 +27,21 @@ import com.sameerasw.essentials.island.ui.components.IslandIcon
 import com.sameerasw.essentials.island.ui.components.LocalIslandChipInk
 import com.sameerasw.essentials.island.ui.components.RollingText
 import com.sameerasw.essentials.services.NotificationListener
+import com.sameerasw.essentials.utils.AppUtil
+import com.sameerasw.essentials.utils.CarConnectionMonitor
 
 class NavigationPlugin : BaseIslandPlugin() {
-    override val id = "navigation"
+    override val id = ID
 
     override val settingKeys = setOf(
         SettingsRepository.KEY_ISLAND_SHOW_NAVIGATION,
         SettingsRepository.KEY_ISLAND_NAVIGATION_ON_NEW,
         SettingsRepository.KEY_ISLAND_NAVIGATION_PEEK_AFTER_EXPAND,
         SettingsRepository.KEY_ISLAND_NAVIGATION_EXPAND_DISTANCE,
+        SettingsRepository.KEY_ISLAND_NAVIGATION_HIDE_WHILE_DRIVING,
     )
+
+    private val carListener: (Boolean) -> Unit = { ctx?.mainHandler?.post { refresh() } }
 
     private var data: NavigationNotificationData? = null
 
@@ -53,7 +59,7 @@ class NavigationPlugin : BaseIslandPlugin() {
         if (c.focusedKey() != ITEM_KEY || c.currentStage() != IslandStage.Expanded) return@Runnable
         c.request(PluginRequest.Collapse(ITEM_KEY))
         if (settings.isIslandNavigationPeekAfterExpandEnabled() && settings.isIslandLineStageEnabled()) {
-            c.mainHandler.postDelayed(peekAfterCollapse, COLLAPSE_ANIM_MS)
+            c.mainHandler.postDelayed(peekAfterCollapse, IslandMotion.wall(COLLAPSE_ANIM_MS))
         }
     }
 
@@ -69,10 +75,13 @@ class NavigationPlugin : BaseIslandPlugin() {
 
     override fun onStart() {
         NotificationListener.addNavigationNotificationListener(listener)
+        NotificationListener.instance?.refreshProgressNow()
+        CarConnectionMonitor.addListener(carListener)
     }
 
     override fun onStop() {
         NotificationListener.removeNavigationNotificationListener(listener)
+        CarConnectionMonitor.removeListener(carListener)
         ctx?.mainHandler?.removeCallbacks(endExpand)
         ctx?.mainHandler?.removeCallbacks(peekAfterCollapse)
         ctx?.mainHandler?.removeCallbacks(endRoute)
@@ -139,7 +148,8 @@ class NavigationPlugin : BaseIslandPlugin() {
         c.mainHandler.postDelayed(endExpand, EXPANDED_MS)
     }
 
-    private fun enabled() = settings.isIslandShowNavigationEnabled()
+    private fun enabled() = settings.isIslandShowNavigationEnabled() &&
+        !(settings.isIslandNavigationHideWhileDrivingEnabled() && AppUtil.isAndroidAutoRunning(context))
 
     private fun render() {
         val d = data
@@ -150,10 +160,11 @@ class NavigationPlugin : BaseIslandPlugin() {
         publish(
             IslandItem(
                 key = ITEM_KEY,
+                chipLabel = d.distance,
                 priority = IslandPriority.NAVIGATION,
                 placement = CompactPlacement.Dynamic,
                 compact = listOfNotNull(
-                    d.distance?.let { CompactCell("navigation.distance") { RollingText(it) } },
+                    d.distance?.let { CompactCell("navigation.distance", edgePadded = true) { RollingText(it) } },
                     CompactCell("navigation.maneuver") { Maneuver(d, 18) },
                 ),
                 line = LineContent(
@@ -188,6 +199,7 @@ class NavigationPlugin : BaseIslandPlugin() {
     }
 
     companion object {
+        const val ID = "navigation"
         const val ITEM_KEY = "navigation"
 
         private const val EXPANDED_MS = 6_000L

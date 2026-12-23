@@ -17,6 +17,10 @@ data class HostInfo(
     val cameraSlotWidthPx: Int = 0,
     val cornerPx: Int = 0,
     val powerSave: Boolean = false,
+    val supportsAttachments: Boolean = false,
+    val supportsCardShapes: Boolean = false,
+    // 0 when the camera is centred, 1 when it is on the left, -1 on the right
+    val growDirection: Int = 0,
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_PACKAGE, hostPackage)
@@ -33,6 +37,9 @@ data class HostInfo(
         putInt(KEY_CAMERA_SLOT, cameraSlotWidthPx)
         putInt(KEY_CORNER, cornerPx)
         putBoolean(KEY_POWER_SAVE, powerSave)
+        putBoolean(KEY_ATTACHMENTS, supportsAttachments)
+        putBoolean(KEY_CARD_SHAPES, supportsCardShapes)
+        putInt(KEY_GROW, growDirection)
     }
 
     companion object {
@@ -50,6 +57,9 @@ data class HostInfo(
         private const val KEY_CAMERA_SLOT = "camera_slot"
         private const val KEY_CORNER = "corner"
         private const val KEY_POWER_SAVE = "power_save"
+        private const val KEY_ATTACHMENTS = "attachments"
+        private const val KEY_CARD_SHAPES = "card_shapes"
+        private const val KEY_GROW = "grow_direction"
 
         fun fromBundle(bundle: Bundle): HostInfo = HostInfo(
             hostPackage = bundle.getString(KEY_PACKAGE).orEmpty(),
@@ -66,6 +76,9 @@ data class HostInfo(
             cameraSlotWidthPx = bundle.getInt(KEY_CAMERA_SLOT, 0),
             cornerPx = bundle.getInt(KEY_CORNER, 0),
             powerSave = bundle.getBoolean(KEY_POWER_SAVE, false),
+            supportsAttachments = bundle.getBoolean(KEY_ATTACHMENTS, false),
+            supportsCardShapes = bundle.getBoolean(KEY_CARD_SHAPES, false),
+            growDirection = bundle.getInt(KEY_GROW, 0),
         )
     }
 }

@@ -16,13 +16,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +41,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.ui.features.automation.components.ActionPickerHeader
+import com.sameerasw.essentials.ui.features.automation.components.copyAction
+import com.sameerasw.essentials.ui.features.display.sheets.IslandShadowOptionsBottomSheet
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.diy.Action
 import com.sameerasw.essentials.domain.diy.ActionRegistry
@@ -55,6 +58,7 @@ import com.sameerasw.essentials.ui.core.sheets.AppSelectionSheet
 import com.sameerasw.essentials.ui.core.sheets.CustomSettingsSheet
 import com.sameerasw.essentials.ui.core.sheets.DeviceEffectsSettingsSheet
 import com.sameerasw.essentials.ui.core.sheets.DimWallpaperSettingsSheet
+import com.sameerasw.essentials.ui.core.sheets.DuoAdaptiveContrastInfoBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.FreezeTagSettingsSheet
 import com.sameerasw.essentials.ui.core.sheets.HilightEffectSettingsSheet
@@ -67,6 +71,7 @@ import com.sameerasw.essentials.ui.core.sheets.SoundModeSettingsSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetModeSettingsSheet
 import com.sameerasw.essentials.ui.features.apps.sheets.KeyboardSelectionSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetVolumeSettingsSheet
+import com.sameerasw.essentials.ui.features.automation.sheets.ExternalAppSettingsSheet
 import com.sameerasw.essentials.ui.features.display.sheets.DuoBatteryOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.DuoBatteryPercentageOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.DuoNetworkOptionsBottomSheet
@@ -77,7 +82,10 @@ import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.utils.ShellUtils
+import com.sameerasw.essentials.utils.backdrop.BackdropLumaSampler
 import com.sameerasw.essentials.viewmodels.MainViewModel
+import androidx.compose.foundation.rememberScrollState
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -95,15 +103,20 @@ fun DuoSettingsUI(
     }
 
     var requestingPermissionsFor by remember { mutableStateOf<Pair<Int, List<String>>?>(null) }
-    var showBatteryOptionsSheet by remember { mutableStateOf(false) }
-    var showBatteryPercentageOptionsSheet by remember { mutableStateOf(false) }
-    var showNetworkOptionsSheet by remember { mutableStateOf(false) }
-    var showTimeOptionsSheet by remember { mutableStateOf(false) }
+    var showBatteryOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("duo_battery_options_") == true || highlightSetting?.startsWith("battery_color_options_") == true) }
+    var showBatteryPercentageOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("duo_battery_percentage_options_") == true) }
+    var showNetworkOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("duo_network_options_") == true) }
+    var showTimeOptionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("duo_time_options_") == true) }
     var showMediaAppSelectionSheet by remember { mutableStateOf(false) }
+    var showShadowSheet by remember { mutableStateOf(false) }
+    if (showShadowSheet) {
+        IslandShadowOptionsBottomSheet(viewModel = viewModel, onDismissRequest = { showShadowSheet = false }, showWhen = false)
+    }
 
     var pickingActionForGesture by remember { mutableStateOf<String?>(null) }
     var activeConfigGesture by remember { mutableStateOf<String?>(null) }
     var showSlideModeSheet by remember { mutableStateOf(false) }
+    var showContrastInfo by remember { mutableStateOf(false) }
 
     var showFlashlightOptions by remember { mutableStateOf(false) }
     val showLikeSongOptions = remember { mutableStateOf(false) }
@@ -116,6 +129,7 @@ fun DuoSettingsUI(
     var showSometimesEssentialsSettings by remember { mutableStateOf(false) }
     var showFreezeTagSettings by remember { mutableStateOf(false) }
     var showOpenAppSettings by remember { mutableStateOf(false) }
+    var showExternalAppSettings by remember { mutableStateOf(false) }
     var showOpenActivitySettings by remember { mutableStateOf(false) }
     var showFreezeAppsSettings by remember { mutableStateOf(false) }
     var temporarySelectedAppsForAction by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -179,6 +193,10 @@ fun DuoSettingsUI(
         )
     }
 
+    if (showContrastInfo) {
+        DuoAdaptiveContrastInfoBottomSheet(onDismissRequest = { showContrastInfo = false })
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -202,7 +220,7 @@ fun DuoSettingsUI(
                         viewModel.setDuoEnabled(checked)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_enabled"),
+                modifier = Modifier.highlight("duo_enabled", highlightSetting),
             )
         }
 
@@ -229,12 +247,14 @@ fun DuoSettingsUI(
                     title = stringResource(R.string.foldable_orientation_profiles_title),
                     isChecked = viewModel.isDuoOrientationProfiles.value,
                     onCheckedChange = { viewModel.setDuoOrientationProfiles(it) },
+                    modifier = Modifier.highlight("foldable_orientation_profiles_title", highlightSetting),
                 )
                 IconToggleItem(
                     iconRes = R.drawable.rounded_visibility_off_24,
                     title = stringResource(R.string.foldable_hide_current_orientation_title),
                     isChecked = viewModel.isDuoHiddenInCurrentOrientation.value,
                     onCheckedChange = { viewModel.setDuoHiddenInCurrentOrientation(it) },
+                    modifier = Modifier.highlight("foldable_hide_current_orientation_title", highlightSetting),
                 )
             }
             IconToggleItem(
@@ -246,7 +266,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoAutoDetect(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_use_auto_detect"),
+                modifier = Modifier.highlight("duo_use_auto_detect", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -266,6 +286,7 @@ fun DuoSettingsUI(
                         increment = 1f,
                         iconRes = R.drawable.rounded_border_left_24,
                         valueFormatter = { "${it.toInt()}%" },
+                        modifier = Modifier.highlight("duo_camera_offset_x_title", highlightSetting),
                     )
                     ConfigSliderItem(
                         title = stringResource(R.string.duo_camera_offset_y_title),
@@ -278,6 +299,7 @@ fun DuoSettingsUI(
                         increment = 0.5f,
                         iconRes = R.drawable.rounded_border_top_24,
                         valueFormatter = { "%.1f%%".format(it) },
+                        modifier = Modifier.highlight("duo_camera_offset_y_title", highlightSetting),
                     )
                 }
             }
@@ -306,6 +328,7 @@ fun DuoSettingsUI(
                 increment = 0.05f,
                 iconRes = R.drawable.rounded_arrows_outward_24,
                 valueFormatter = { "%.2fx".format(it) },
+                modifier = Modifier.highlight("duo_camera_size_title", highlightSetting),
             )
         }
 
@@ -331,6 +354,7 @@ fun DuoSettingsUI(
                 increment = 0.05f,
                 iconRes = R.drawable.rounded_circle_24,
                 valueFormatter = { "%.2fx".format(it) },
+                modifier = Modifier.highlight("duo_ring_radius_title", highlightSetting),
             )
             ConfigSliderItem(
                 title = stringResource(R.string.duo_arc_thickness_title),
@@ -343,6 +367,7 @@ fun DuoSettingsUI(
                 increment = 0.5f,
                 iconRes = R.drawable.rounded_line_weight_24,
                 valueFormatter = { if (it % 1f == 0f) "${it.toInt()} dp" else "%.1f dp".format(it) },
+                modifier = Modifier.highlight("duo_arc_thickness_title", highlightSetting),
             )
             ConfigSliderItem(
                 title = stringResource(R.string.duo_dot_size_title),
@@ -355,7 +380,97 @@ fun DuoSettingsUI(
                 increment = 0.5f,
                 iconRes = R.drawable.rounded_circles_24,
                 valueFormatter = { if (it % 1f == 0f) "${it.toInt()} dp" else "%.1f dp".format(it) },
+                modifier = Modifier.highlight("duo_dot_size_title", highlightSetting),
             )
+            IconToggleItem(
+                iconRes = R.drawable.rounded_circle_24,
+                title = stringResource(R.string.duo_outline_title),
+                isChecked = viewModel.isDuoOutline.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setDuoOutline(checked)
+                },
+                modifier = Modifier.highlight("duo_outline", highlightSetting),
+            )
+            IconToggleItem(
+                iconRes = R.drawable.rounded_tonality_24,
+                title = stringResource(R.string.duo_shadow_title),
+                isChecked = viewModel.isDuoShadow.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setDuoShadow(checked)
+                },
+                onSettingsClick = { showShadowSheet = true },
+                modifier = Modifier.highlight("duo_shadow", highlightSetting),
+            )
+            AnimatedVisibility(
+                visible = viewModel.isDuoOutline.value,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall)
+                                .padding(top = 12.dp),
+                    ) {
+                        TranslatableText(
+                            stringResId = R.string.duo_outline_color_title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        val autoLabel = stringResource(R.string.duo_outline_color_auto)
+                        val darkLabel = stringResource(R.string.duo_outline_color_dark)
+                        val lightLabel = stringResource(R.string.duo_outline_color_light)
+                        SegmentedPicker(
+                            items = listOf(0, 1, 2),
+                            selectedItem = viewModel.duoOutlineColorMode.intValue,
+                            onItemSelected = {
+                                HapticUtil.performVirtualKeyHaptic(view)
+                                viewModel.setDuoOutlineColorMode(it)
+                            },
+                            labelProvider = {
+                                when (it) {
+                                    1 -> darkLabel
+                                    2 -> lightLabel
+                                    else -> autoLabel
+                                }
+                            },
+                            title = R.string.duo_outline_color_title,
+                            modifier = Modifier.fillMaxWidth().highlight("duo_outline_color_light_picker", highlightSetting),
+                        )
+                    }
+                    ConfigSliderItem(
+                        title = stringResource(R.string.duo_outline_thickness_title),
+                        value = viewModel.duoOutlineThickness.floatValue,
+                        onValueChange = {
+                            HapticUtil.performUIHaptic(view)
+                            viewModel.setDuoOutlineThickness(it)
+                        },
+                        valueRange = 0.5f..6f,
+                        increment = 0.5f,
+                        iconRes = R.drawable.rounded_line_weight_24,
+                        valueFormatter = { if (it % 1f == 0f) "${it.toInt()} dp" else "%.1f dp".format(it) },
+                        modifier = Modifier.highlight("duo_outline_thickness_title", highlightSetting),
+                    )
+                    ConfigSliderItem(
+                        title = stringResource(R.string.duo_outline_opacity_title),
+                        value = viewModel.duoOutlineOpacity.floatValue,
+                        onValueChange = {
+                            HapticUtil.performUIHaptic(view)
+                            viewModel.setDuoOutlineOpacity(it)
+                        },
+                        valueRange = 0.1f..1f,
+                        increment = 0.05f,
+                        iconRes = R.drawable.rounded_circle_24,
+                        valueFormatter = { "${(it * 100).roundToInt()}%" },
+                        modifier = Modifier.highlight("duo_outline_opacity_title", highlightSetting),
+                    )
+                }
+            }
         }
 
         TranslatableText(
@@ -380,7 +495,7 @@ fun DuoSettingsUI(
                 onSettingsClick = {
                     showBatteryOptionsSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_battery"),
+                modifier = Modifier.highlight("duo_show_battery", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_battery_android_frame_6_24,
@@ -394,7 +509,7 @@ fun DuoSettingsUI(
                 onSettingsClick = {
                     showBatteryPercentageOptionsSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_battery_percentage"),
+                modifier = Modifier.highlight("duo_show_battery_percentage", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_signal_cellular_alt_24,
@@ -408,7 +523,7 @@ fun DuoSettingsUI(
                 onSettingsClick = {
                     showNetworkOptionsSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_networks"),
+                modifier = Modifier.highlight("duo_show_networks", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_schedule_24,
@@ -422,7 +537,7 @@ fun DuoSettingsUI(
                 onSettingsClick = {
                     showTimeOptionsSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_time"),
+                modifier = Modifier.highlight("duo_show_time", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_motion_play_24,
@@ -439,7 +554,7 @@ fun DuoSettingsUI(
                 onSettingsClick = {
                     showMediaAppSelectionSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_media"),
+                modifier = Modifier.highlight("duo_show_media", highlightSetting),
             )
             AnimatedVisibility(
                 visible = viewModel.isDuoShowMedia.value,
@@ -454,7 +569,7 @@ fun DuoSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setDuoRotateAlbumArt(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "duo_rotate_album_art"),
+                    modifier = Modifier.highlight("duo_rotate_album_art", highlightSetting),
                 )
             }
             IconToggleItem(
@@ -469,7 +584,7 @@ fun DuoSettingsUI(
                         viewModel.setDuoShowProgress(checked)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_progress"),
+                modifier = Modifier.highlight("duo_show_progress", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_flashlight_on_24,
@@ -479,7 +594,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoShowFlashlight(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_show_flashlight"),
+                modifier = Modifier.highlight("duo_show_flashlight", highlightSetting),
             )
         }
 
@@ -495,6 +610,45 @@ fun DuoSettingsUI(
             cornerRadius = 24.dp,
         ) {
             IconToggleItem(
+                iconRes = R.drawable.rounded_colorize_24,
+                title = stringResource(R.string.duo_match_island_colors_title),
+                isChecked = viewModel.isDuoMatchIslandColors.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setDuoMatchIslandColors(checked)
+                },
+                modifier = Modifier.highlight("duo_match_island_colors", highlightSetting),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val isContrastSupported = BackdropLumaSampler.isSupported(context)
+                val hasShellPermission =
+                    if (ShellUtils.isRootEnabled(context)) {
+                        viewModel.isRootPermissionGranted.value
+                    } else {
+                        viewModel.isShizukuPermissionGranted.value
+                    }
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_invert_colors_24,
+                    title = stringResource(R.string.duo_adaptive_contrast_title),
+                    isChecked = viewModel.isDuoAdaptiveContrast.value && isContrastSupported && hasShellPermission,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        when {
+                            !isContrastSupported -> showContrastInfo = true
+                            checked && !hasShellPermission ->
+                                requestingPermissionsFor =
+                                    Pair(
+                                        R.string.duo_adaptive_contrast_title,
+                                        listOf(if (ShellUtils.isRootEnabled(context)) "ROOT" else "SHIZUKU"),
+                                    )
+                            else -> viewModel.setDuoAdaptiveContrast(checked)
+                        }
+                    },
+                    onInfoClick = { showContrastInfo = true },
+                    modifier = Modifier.highlight("duo_adaptive_contrast", highlightSetting),
+                )
+            }
+            IconToggleItem(
                 iconRes = R.drawable.rounded_palette_24,
                 title = stringResource(R.string.duo_material_you_title),
                 isChecked = viewModel.isDuoUseMaterialYou.value,
@@ -502,7 +656,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoUseMaterialYou(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_use_material_you"),
+                modifier = Modifier.highlight("duo_use_material_you", highlightSetting),
             )
             AnimatedVisibility(
                 visible = !viewModel.isDuoUseMaterialYou.value,
@@ -524,7 +678,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoHideOnShade(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_hide_on_shade"),
+                modifier = Modifier.highlight("duo_hide_on_shade", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_fullscreen_portrait_24,
@@ -534,24 +688,8 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoKeepInFullscreen(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_keep_in_fullscreen"),
+                modifier = Modifier.highlight("duo_keep_in_fullscreen", highlightSetting),
             )
-            AnimatedVisibility(
-                visible = viewModel.isDuoKeepInFullscreen.value,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                IconToggleItem(
-                    iconRes = R.drawable.rounded_do_not_touch_24,
-                    title = stringResource(R.string.disable_interactions_in_full_screen_title),
-                    isChecked = viewModel.isDuoDisableInteractionsInFullscreen.value,
-                    onCheckedChange = { checked ->
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        viewModel.setDuoDisableInteractionsInFullscreen(checked)
-                    },
-                    modifier = Modifier.highlight(highlightSetting == "duo_disable_interactions_in_fullscreen"),
-                )
-            }
             val areUnsupportedFeaturesEnabled = viewModel.isEnableUnsupportedFeatures.value
             IconToggleItem(
                 iconRes = R.drawable.rounded_mobile_off_24,
@@ -562,7 +700,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoHideWhenScreenOff(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_hide_when_screen_off"),
+                modifier = Modifier.highlight("duo_hide_when_screen_off", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_nightlight_24,
@@ -573,7 +711,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoHideWhenScreenOffOnlyIdle(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_hide_when_screen_off_only_idle"),
+                modifier = Modifier.highlight("duo_hide_when_screen_off_only_idle", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_mobile_lock_portrait_24,
@@ -583,7 +721,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setDuoHideWhenLocked(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_hide_when_locked"),
+                modifier = Modifier.highlight("duo_hide_when_locked", highlightSetting),
             )
         }
 
@@ -607,6 +745,22 @@ fun DuoSettingsUI(
             spacing = 2.dp,
             cornerRadius = 24.dp,
         ) {
+            AnimatedVisibility(
+                visible = viewModel.isDuoKeepInFullscreen.value,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_do_not_touch_24,
+                    title = stringResource(R.string.disable_interactions_in_full_screen_title),
+                    isChecked = viewModel.isDuoDisableInteractionsInFullscreen.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setDuoDisableInteractionsInFullscreen(checked)
+                    },
+                    modifier = Modifier.highlight("duo_disable_interactions_in_fullscreen", highlightSetting),
+                )
+            }
             val tapAction = viewModel.duoTapAction.value
             val tapForBriefActive = viewModel.isDuoIslandCombined.value && viewModel.isDuoTapForBrief.value
             IconToggleItem(
@@ -619,7 +773,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     pickingActionForGesture = "tap"
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_tap_action"),
+                modifier = Modifier.highlight("duo_tap_action", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -635,7 +789,7 @@ fun DuoSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setDuoTapForBrief(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "duo_tap_for_brief"),
+                    modifier = Modifier.highlight("duo_tap_for_brief", highlightSetting),
                 )
             }
 
@@ -649,7 +803,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     pickingActionForGesture = "double_tap"
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_double_tap_action"),
+                modifier = Modifier.highlight("duo_double_tap_action", highlightSetting),
             )
 
             val longPressAction = viewModel.duoLongPressAction.value
@@ -662,7 +816,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     pickingActionForGesture = "long_press"
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_long_press_action"),
+                modifier = Modifier.highlight("duo_long_press_action", highlightSetting),
             )
 
             val swipeDownAction = viewModel.duoSwipeDownAction.value
@@ -675,7 +829,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     pickingActionForGesture = "swipe_down"
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_swipe_down_action"),
+                modifier = Modifier.highlight("duo_swipe_down_action", highlightSetting),
             )
 
             val baseSlideDescription = when (viewModel.duoSlideMode.value) {
@@ -702,7 +856,7 @@ fun DuoSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     showSlideModeSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "duo_slide_mode"),
+                modifier = Modifier.highlight("duo_slide_mode", highlightSetting),
             )
 
             val isMirrorableMode = viewModel.isDuoSlideTrack.value || viewModel.duoSlideMode.value == "sound_mode"
@@ -719,7 +873,7 @@ fun DuoSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setDuoSlideInvertDirection(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "duo_slide_invert_direction"),
+                    modifier = Modifier.highlight("duo_slide_invert_direction", highlightSetting),
                 )
             }
         }
@@ -741,8 +895,25 @@ fun DuoSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setDuoIslandCombined(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "duo_island_combined"),
+                    modifier = Modifier.highlight("duo_island_combined", highlightSetting),
                 )
+                DuoIslandCombineModePicker(viewModel)
+            AnimatedVisibility(
+                visible = !viewModel.isDuoIslandCombined.value && viewModel.isIslandDismissible.value,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_visibility_24,
+                    title = stringResource(R.string.duo_show_when_island_dismissed_title),
+                    isChecked = viewModel.isDuoShowWhenIslandDismissed.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setDuoShowWhenIslandDismissed(checked)
+                    },
+                    modifier = Modifier.highlight("duo_show_when_island_dismissed", highlightSetting),
+                )
+            }
             }
         }
     }
@@ -795,6 +966,7 @@ fun DuoSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setDuoSlideTrackEnabled(checked)
                         },
+                        modifier = Modifier.highlight("duo_action_horizontal_slide_track", highlightSetting),
                     )
                 }
             }
@@ -813,20 +985,34 @@ fun DuoSettingsUI(
 
         EssentialsBottomSheet(
             onDismissRequest = { pickingActionForGesture = null },
+            scrollState = rememberScrollState(),
         ) {
             Column(
                 modifier = Modifier
                     .padding(16.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TranslatableText(
-                    stringResId = R.string.duo_action_pick_title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                ActionPickerHeader(
+                    categories = remember { ActionRegistry.getCategories() },
+                    onPaste = { action ->
+                        applyActionForGesture(currentGesture, action)
+                        pickingActionForGesture = null
+                        val missing = getMissingPermissionsHelper(action)
+                        if (missing.isNotEmpty()) {
+                            permissionKeysToShow = missing
+                            permissionFeatureTitle = action.title
+                            showPermissionSheet = true
+                        }
+                    },
+                ) {
+                    TranslatableText(
+                        stringResId = R.string.duo_action_pick_title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
 
                 RoundedCardContainer(spacing = 2.dp) {
                     RemapActionItem(
@@ -868,6 +1054,10 @@ fun DuoSettingsUI(
                             val isSelected =
                                 currentAction != null && currentAction::class == resolvedAction::class
                             val missing = getMissingPermissionsHelper(resolvedAction)
+                            val needsTarget =
+                                (resolvedAction is Action.OpenActivity && resolvedAction.className.isBlank()) ||
+                                    (resolvedAction is Action.OpenApp && resolvedAction.packageName.isBlank()) ||
+                                    (resolvedAction is Action.ExternalApp && !resolvedAction.isSet)
 
                             fun showMissingPermissionSheet() {
                                 permissionKeysToShow = missing
@@ -883,11 +1073,27 @@ fun DuoSettingsUI(
                                     resolvedAction is Action.ToggleFlashlight ||
                                     resolvedAction is Action.LikeCurrentSong,
                                 onClick = {
+                                    if (needsTarget && missing.isEmpty()) {
+                                        activeConfigGesture = currentGesture
+                                        configAction = resolvedAction
+                                        pickingActionForGesture = null
+                                        when (resolvedAction) {
+                                            is Action.OpenActivity -> showOpenActivitySettings = true
+                                            is Action.ExternalApp -> showExternalAppSettings = true
+                                            else -> showOpenAppSettings = true
+                                        }
+                                        return@RemapActionItem
+                                    }
                                     applyActionForGesture(currentGesture, resolvedAction)
                                     pickingActionForGesture = null
                                     if (missing.isNotEmpty()) {
                                         showMissingPermissionSheet()
                                     }
+                                },
+                                onCopyClick = { copyAction(context, resolvedAction) },
+                                onRemoveClick = {
+                                    applyActionForGesture(currentGesture, null)
+                                    pickingActionForGesture = null
                                 },
                                 onSettingsClick = {
                                     activeConfigGesture = currentGesture
@@ -913,6 +1119,7 @@ fun DuoSettingsUI(
                                         is Action.SetMode -> showSetModeSettings = true
                                         is Action.SometimesEssentials -> showSometimesEssentialsSettings = true
                                         is Action.FreezeTag -> showFreezeTagSettings = true
+                                        is Action.ExternalApp -> showExternalAppSettings = true
                                         is Action.OpenApp -> showOpenAppSettings = true
                                         is Action.OpenActivity -> showOpenActivitySettings = true
                                         is Action.FreezeApps -> {
@@ -972,6 +1179,7 @@ fun DuoSettingsUI(
                         description = stringResource(R.string.flashlight_fade_desc),
                         isChecked = viewModel.isFlashlightFadeEnabled.value,
                         onCheckedChange = { viewModel.setFlashlightFadeEnabled(it, context) },
+                        modifier = Modifier.highlight("flashlight_fade_title", highlightSetting),
                     )
 
                     IconToggleItem(
@@ -982,6 +1190,7 @@ fun DuoSettingsUI(
                         onCheckedChange = {
                             viewModel.setFlashlightAlwaysTurnOffEnabled(it, context)
                         },
+                        modifier = Modifier.highlight("flashlight_always_off_title", highlightSetting),
                     )
                 }
 
@@ -1106,6 +1315,18 @@ fun DuoSettingsUI(
             onDismiss = { showFreezeTagSettings = false },
             onSave = { newAction ->
                 showFreezeTagSettings = false
+                applyActionForGesture(activeConfigGesture, newAction)
+                configAction = null
+            },
+        )
+    }
+
+    if (showExternalAppSettings && configAction is Action.ExternalApp) {
+        ExternalAppSettingsSheet(
+            initialAction = configAction as Action.ExternalApp,
+            onDismiss = { showExternalAppSettings = false },
+            onSave = { newAction ->
+                showExternalAppSettings = false
                 applyActionForGesture(activeConfigGesture, newAction)
                 configAction = null
             },

@@ -9,7 +9,11 @@
 
 package com.sameerasw.essentials
 
+import com.sameerasw.essentials.liveupdates.LiveUpdatesNotifier
+import com.sameerasw.essentials.ui.features.liveupdates.LiveUpdatesSettingsUI
+import com.sameerasw.essentials.ui.features.mediachip.MediaChipSettingsUI
 import com.sameerasw.essentials.translation.TranslatableText
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.ui.navigation.LocalSelectedFeatureIds
 import androidx.fragment.app.FragmentActivity
 import android.content.Intent
@@ -19,6 +23,7 @@ import android.app.Activity
 import com.sameerasw.essentials.ui.navigation.ProvideBottomBar
 import com.sameerasw.essentials.ui.navigation.BottomBarSpec
 import com.sameerasw.essentials.ui.navigation.AppRoutes
+import com.sameerasw.essentials.ui.navigation.Destinations
 import com.sameerasw.essentials.ui.navigation.findFragmentActivity
 import com.sameerasw.essentials.ui.navigation.AppRoute
 import android.os.Build
@@ -41,15 +46,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,14 +77,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sameerasw.essentials.domain.HapticFeedbackType
+import com.sameerasw.essentials.domain.configshare.ConfigShareRegistry
+import com.sameerasw.essentials.domain.configshare.ParsedConfig
+import com.sameerasw.essentials.domain.model.Snippet
 import com.sameerasw.essentials.domain.registry.FeatureRegistry
+import com.sameerasw.essentials.ui.components.ConfigGalleryChip
 import com.sameerasw.essentials.ui.components.EssentialsFloatingToolbar
 import com.sameerasw.essentials.ui.components.animations.LottieFeatureAnimation
 import com.sameerasw.essentials.ui.components.linkActions.LinkPickerScreen
 import com.sameerasw.essentials.ui.core.cards.FeatureCard
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
+import com.sameerasw.essentials.ui.core.sheets.ConfigImportSheet
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.ShakeForHelp
+import com.sameerasw.essentials.ui.core.sheets.onConfigApplied
 import com.sameerasw.essentials.ui.features.battery.BatteriesSettingsUI
 import com.sameerasw.essentials.ui.features.consciousgate.CONSCIOUS_GATE_FEATURE_ID
 import com.sameerasw.essentials.ui.features.security.AppLockSettingsUI
@@ -95,9 +109,13 @@ import com.sameerasw.essentials.ui.features.display.AodWallpaperSettingsUI
 import com.sameerasw.essentials.ui.features.display.DuoSettingsUI
 import com.sameerasw.essentials.ui.features.display.ISLAND_BEHAVIOR_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_DURATION_FEATURE_ID
+import com.sameerasw.essentials.ui.features.display.ISLAND_BRIEF_FEATURE_ID
+import com.sameerasw.essentials.ui.features.display.IslandBriefSettingsUI
 import com.sameerasw.essentials.ui.features.display.ISLAND_INTERACTIONS_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.IslandInteractionsSettingsUI
 import com.sameerasw.essentials.ui.features.display.ISLAND_NOTIFICATIONS_FEATURE_ID
+import com.sameerasw.essentials.ui.features.display.IslandMediaSettingsUI
+import com.sameerasw.essentials.ui.features.display.ISLAND_MEDIA_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_PLACEMENT_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_SUB_PAGE_IDS
 import com.sameerasw.essentials.ui.features.display.ISLAND_VISUALS_FEATURE_ID
@@ -139,6 +157,7 @@ import com.sameerasw.essentials.ui.features.system.ScreenLockedSecuritySettingsU
 import com.sameerasw.essentials.ui.features.system.ScreenOffWidgetSettingsUI
 import com.sameerasw.essentials.ui.features.system.ShutUpSettingsUI
 import com.sameerasw.essentials.ui.features.system.SnoozeNotificationsSettingsUI
+import com.sameerasw.essentials.ui.features.system.SnippetsSettingsUI
 import com.sameerasw.essentials.ui.features.system.SoundModeTileSettingsUI
 import com.sameerasw.essentials.ui.features.system.StandbyAppsSettingsUI
 import com.sameerasw.essentials.ui.features.system.StatusBarIconSettingsUI
@@ -148,17 +167,19 @@ import com.sameerasw.essentials.ui.features.watch.WatchControlsSettingsUI
 import com.sameerasw.essentials.ui.features.watch.WatchEsimInstallSheet
 import com.sameerasw.essentials.ui.features.watch.WatchNotificationSettingsUI
 import com.sameerasw.essentials.ui.features.watch.WatchSettingsUI
-import com.sameerasw.essentials.ui.features.watch.WatchWirelessDebuggingSettingsUI
+import com.sameerasw.essentials.ui.features.watch.WatchUpdatesRow
 import com.sameerasw.essentials.ui.features.watch.WatchfaceSettingsUI
 import com.sameerasw.essentials.ui.features.widgets.WidgetStackSettingsUI
 import com.sameerasw.essentials.ui.modifiers.BlurDirection
-import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.LocalHighlightSetting
+import com.sameerasw.essentials.ui.modifiers.LocalWhatsNewScope
 import com.sameerasw.essentials.ui.modifiers.progressiveBlur
 import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
 import com.sameerasw.essentials.ui.theme.EssentialsTheme
 import com.sameerasw.essentials.utils.BiometricSecurityHelper
 import com.sameerasw.essentials.utils.DeviceUtils
 import com.sameerasw.essentials.utils.HapticUtil
+import com.sameerasw.essentials.utils.PlayServices
 import com.sameerasw.essentials.viewmodels.CaffeinateViewModel
 import com.sameerasw.essentials.viewmodels.MainViewModel
 import com.sameerasw.essentials.viewmodels.StatusBarIconViewModel
@@ -170,13 +191,30 @@ import kotlinx.coroutines.delay
 fun FeatureSettingsScreen(
     route: AppRoute.FeatureSettings,
     onBack: () -> Unit,
+    importConfig: ParsedConfig? = null,
+    onImportClosed: () -> Unit = {},
+) {
+    CompositionLocalProvider(
+        LocalWhatsNewScope provides route.featureId,
+        LocalHighlightSetting provides route.highlightSetting,
+    ) {
+        FeatureSettingsContent(route, onBack, importConfig, onImportClosed)
+    }
+}
+
+@Composable
+private fun FeatureSettingsContent(
+    route: AppRoute.FeatureSettings,
+    onBack: () -> Unit,
+    importConfig: ParsedConfig?,
+    onImportClosed: () -> Unit,
 ) {
     val featureId = route.featureId
     val featureObj = remember(featureId) { FeatureRegistry.ALL_FEATURES.find { it.id == featureId } }
     val highlightSetting = route.highlightSetting
     val activity = LocalContext.current.findFragmentActivity()
 
-    if (featureId == "Link actions" || featureId == "URL Shortener") {
+    if (featureId == "Link actions") {
         val viewModel: MainViewModel = viewModel()
         val context = LocalContext.current
         LaunchedEffect(Unit) {
@@ -187,8 +225,6 @@ fun FeatureSettingsScreen(
             onFinish = onBack,
             modifier = Modifier.fillMaxSize(),
             demo = false,
-            initialTab = if (featureId == "URL Shortener") 2 else 0,
-            initialOpenShorten = featureId == "URL Shortener",
         )
         return
     }
@@ -269,7 +305,16 @@ fun FeatureSettingsScreen(
             var childFeatureForPermissions by remember { mutableStateOf<String?>(null) }
             var standbyAppsSelectedPackages by remember { mutableStateOf(setOf<String>()) }
             var activityLauncherQuery by remember { mutableStateOf("") }
+            var appOpsSearchActive by remember { mutableStateOf(false) }
+            val appOpsSearchState = androidx.compose.foundation.text.input.rememberTextFieldState()
+            var appOpsPage by remember { mutableStateOf(0) }
+            androidx.activity.compose.BackHandler(enabled = featureId == "App Ops" && appOpsSearchActive) {
+                appOpsSearchActive = false
+                appOpsSearchState.clearText()
+            }
             var isStandbyMoveSheetVisible by remember { mutableStateOf(false) }
+            var isAddSnippetSheetVisible by remember { mutableStateOf(false) }
+            var editingSnippet by remember { mutableStateOf<Snippet?>(null) }
 
             val isAccessibilityEnabled by viewModel.isAccessibilityEnabled
             val isWriteSecureSettingsEnabled by viewModel.isWriteSecureSettingsEnabled
@@ -279,9 +324,6 @@ fun FeatureSettingsScreen(
             val isReadPhoneStateEnabled by viewModel.isReadPhoneStateEnabled
             val isShizukuPermissionGranted by viewModel.isShizukuPermissionGranted
 
-            var watchAdbWifiEnabled by remember {
-                mutableStateOf(prefs.getBoolean("watch_adb_wifi_enabled", false))
-            }
             var watchSyncSoundModeEnabled by remember {
                 mutableStateOf(prefs.getBoolean("watch_sync_sound_mode_enabled", false))
             }
@@ -296,9 +338,7 @@ fun FeatureSettingsScreen(
             androidx.compose.runtime.DisposableEffect(prefs) {
                 val listener =
                     android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-                        if (key == "watch_adb_wifi_enabled") {
-                            watchAdbWifiEnabled = p.getBoolean(key, false)
-                        } else if (key == "watch_sync_sound_mode_enabled") {
+                        if (key == "watch_sync_sound_mode_enabled") {
                             watchSyncSoundModeEnabled = p.getBoolean(key, false)
                         } else if (key == "watch_sync_location_reached_enabled") {
                             watchSyncLocationReachedEnabled = p.getBoolean(key, false)
@@ -318,7 +358,7 @@ fun FeatureSettingsScreen(
                     delay(3000)
                     fabExpanded = false
                 }
-                if (featureId == "Watch") {
+                if (featureId == "Watch" && PlayServices.isAvailable(context)) {
                     val messageClient =
                         com.google.android.gms.wearable.Wearable
                             .getMessageClient(context)
@@ -374,7 +414,6 @@ fun FeatureSettingsScreen(
                         "Button remap" -> !isAccessibilityEnabled
                         "Face unlock brightness" -> !isAccessibilityEnabled
                         "Screenshots" -> !isAccessibilityEnabled || !viewModel.isStoragePermissionGranted.value
-                        "Watch Wireless Debugging" -> android.os.Build.VERSION.SDK_INT >= 37 && !viewModel.isLocalNetworkGranted.value
                         "Lock screen shortcuts" -> !isAccessibilityEnabled
                         "Volume steps" -> !isAccessibilityEnabled
                         "App volume" -> !isAccessibilityEnabled || !isShizukuPermissionGranted
@@ -397,7 +436,7 @@ fun FeatureSettingsScreen(
                         CONSCIOUS_GATE_FEATURE_ID ->
                             !isAccessibilityEnabled ||
                                 (if (viewModel.isUseUsageAccess.value) !viewModel.isUsageStatsPermissionGranted.value else false)
-                        "Freeze" ->
+                        "Freeze", "App Ops" ->
                             !com.sameerasw.essentials.utils.ShellUtils.hasPermission(
                                 context,
                             )
@@ -420,6 +459,7 @@ fun FeatureSettingsScreen(
                                 )
 
                         "Caffeinate" -> !viewModel.isPostNotificationsEnabled.value
+                        LiveUpdatesNotifier.FEATURE_ID -> !isNotificationListenerEnabled || !viewModel.isPostNotificationsEnabled.value
                         "Text and animations" -> !viewModel.isWriteSettingsEnabled.value || !isWriteSecureSettingsEnabled
                         "Always on Display" -> !isWriteSecureSettingsEnabled
                         "Lock screen clock" -> !isWriteSecureSettingsEnabled
@@ -430,6 +470,7 @@ fun FeatureSettingsScreen(
 
                         "Shut-Up!" -> !isWriteSecureSettingsEnabled || !viewModel.isUsageStatsPermissionGranted.value
                         "Power and Battery" -> !isWriteSecureSettingsEnabled
+                        "Text Snippets" -> !isAccessibilityEnabled
                         "Networks" ->
                             !isWriteSecureSettingsEnabled &&
                                 !com.sameerasw.essentials.utils.ShellUtils.hasPermission(
@@ -491,6 +532,18 @@ fun FeatureSettingsScreen(
                     },
                     feature = selectedHelpFeature!!,
                 )
+            }
+
+            val importDescriptor = importConfig?.let { ConfigShareRegistry.descriptorFor(it.featureId) }
+            if (importConfig != null && importDescriptor != null) {
+                key(importConfig) {
+                    ConfigImportSheet(
+                        descriptor = importDescriptor,
+                        config = importConfig,
+                        onDismissRequest = onImportClosed,
+                        onApplied = { onConfigApplied(context, featureId, viewModel, statusBarViewModel) },
+                    )
+                }
             }
 
             if (showInstructionsSheet) {
@@ -592,7 +645,8 @@ fun FeatureSettingsScreen(
                         featureId != "Activity launcher" &&
                         featureId != "Quick settings tiles" &&
                         featureId != "Location reached" &&
-                        featureId != "Watch Controls"
+                        featureId != "Watch Controls" &&
+                        featureId != "App Ops"
                 Column(
                     modifier =
                         Modifier
@@ -609,7 +663,7 @@ fun FeatureSettingsScreen(
                             ),
                 ) {
                     // Top padding for status bar
-                    if (featureId != "Quick settings tiles" && featureId != "Location reached" && featureId != "Activity launcher") {
+                    if (featureId != "Quick settings tiles" && featureId != "Location reached" && featureId != "Activity launcher" && featureId != "App Ops") {
                         androidx.compose.foundation.layout.Spacer(
                             modifier =
                                 Modifier.height(
@@ -639,6 +693,14 @@ fun FeatureSettingsScreen(
                             resId = featureObj.animationRes,
                             height = headerHeight,
                             modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+
+                    if (ConfigShareRegistry.descriptorFor(featureId) != null) {
+                        val hasHeader = featureObj != null && featureObj.animationRes != 0
+                        ConfigGalleryChip(
+                            featureId = featureId,
+                            visible = if (hasHeader) headerHeight == maxHeaderHeight else headerHeight > minHeaderHeight,
                         )
                     }
 
@@ -705,6 +767,10 @@ fun FeatureSettingsScreen(
                                                     "Hilight",
                                                 ),
                                                 listOf(
+                                                    LiveUpdatesNotifier.FEATURE_ID,
+                                                    "Media chip",
+                                                ),
+                                                listOf(
                                                     "Notification snoozing",
                                                     "Snooze system notifications",
                                                 ),
@@ -733,6 +799,7 @@ fun FeatureSettingsScreen(
                                                     "Navigation",
                                                     "Link actions",
                                                     "System Keyboard",
+                                                    "Text Snippets",
                                                 ),
                                             )
 
@@ -763,7 +830,6 @@ fun FeatureSettingsScreen(
                                                     "Sync location reached status",
                                                 ),
                                                 listOf(
-                                                    "Watch Wireless Debugging",
                                                     "Watch eSIM Installer",
                                                 ),
                                             )
@@ -779,6 +845,7 @@ fun FeatureSettingsScreen(
                                                     "Lockdown mode",
                                                     "Face unlock brightness",
                                                     "Screenshots",
+                                                    "App Ops",
                                                 ),
                                             )
 
@@ -834,9 +901,9 @@ fun FeatureSettingsScreen(
                                                     "Button remap" -> !isAccessibilityEnabled
                                                     "Face unlock brightness" -> !isAccessibilityEnabled
                                                     "Screenshots" -> !isAccessibilityEnabled || !viewModel.isStoragePermissionGranted.value
-                                                    "Watch Wireless Debugging" -> android.os.Build.VERSION.SDK_INT >= 37 && !viewModel.isLocalNetworkGranted.value
                                                     "Lock screen shortcuts" -> !isAccessibilityEnabled
                                                     "Volume steps" -> !isAccessibilityEnabled
+                                                    "Text Snippets" -> !isAccessibilityEnabled
                                                     "App volume" -> !isAccessibilityEnabled || !isShizukuPermissionGranted
                                                     "Dynamic night light" ->
                                                         (if (viewModel.isUseUsageAccess.value) !viewModel.isUsageStatsPermissionGranted.value else !isAccessibilityEnabled) ||
@@ -856,7 +923,7 @@ fun FeatureSettingsScreen(
                                                     CONSCIOUS_GATE_FEATURE_ID ->
                                                         !isAccessibilityEnabled ||
                                                             (if (viewModel.isUseUsageAccess.value) !viewModel.isUsageStatsPermissionGranted.value else false)
-                                                    "Freeze" ->
+                                                    "Freeze", "App Ops" ->
                                                         !com.sameerasw.essentials.utils.ShellUtils.hasPermission(
                                                             context,
                                                         )
@@ -891,6 +958,7 @@ fun FeatureSettingsScreen(
                                                             )
 
                                                     "Caffeinate" -> !viewModel.isPostNotificationsEnabled.value
+                                                    LiveUpdatesNotifier.FEATURE_ID -> !isNotificationListenerEnabled || !viewModel.isPostNotificationsEnabled.value
                                                     "Text and animations" ->
                                                         !viewModel.isWriteSettingsEnabled.value ||
                                                             !isWriteSecureSettingsEnabled
@@ -943,13 +1011,13 @@ fun FeatureSettingsScreen(
 
                                     FeatureCard(
                                         modifier = Modifier.highlight(highlightSetting == child.id),
+                                        whatsNewId = child.id,
                                         title = child.title,
                                         isSelected = child.id in LocalSelectedFeatureIds.current,
                                         description = child.description,
                                         iconRes = child.iconRes,
                                         isEnabled =
                                             when (child.id) {
-                                                "Watch Wireless Debugging" -> watchAdbWifiEnabled
                                                 "Sync sound mode" -> watchSyncSoundModeEnabled
                                                 "Sync location reached status" -> watchSyncLocationReachedEnabled
                                                 else -> child.isEnabled(viewModel)
@@ -987,6 +1055,7 @@ fun FeatureSettingsScreen(
                                         },
                                         isPinned = pinnedFeatureKeys.contains(child.id),
                                         onPinToggle = { viewModel.togglePinFeature(child.id) },
+                                        onCopyLink = { Destinations.copyLink(context, child.id) },
                                         onHelpClick =
                                             if (child.aboutDescription != null) {
                                                 {
@@ -1005,6 +1074,12 @@ fun FeatureSettingsScreen(
                             HilightSettingsUI(
                                 viewModel = viewModel,
                                 highlightSetting = highlightSetting,
+                            )
+                        }
+
+                        if (featureId == "Watch") {
+                            WatchUpdatesRow(
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp),
                             )
                         }
                     } else {
@@ -1029,6 +1104,22 @@ fun FeatureSettingsScreen(
                                 StatusBarIconSettingsUI(
                                     viewModel = statusBarViewModel,
                                     mainViewModel = viewModel,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                    highlightSetting = highlightSetting,
+                                )
+                            }
+
+                            LiveUpdatesNotifier.FEATURE_ID -> {
+                                LiveUpdatesSettingsUI(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                    highlightSetting = highlightSetting,
+                                )
+                            }
+
+                            "Media chip" -> {
+                                MediaChipSettingsUI(
+                                    viewModel = viewModel,
                                     modifier = Modifier.padding(top = 16.dp),
                                     highlightSetting = highlightSetting,
                                 )
@@ -1082,6 +1173,18 @@ fun FeatureSettingsScreen(
                                     viewModel = viewModel,
                                     modifier = Modifier.padding(top = 16.dp),
                                     highlightSetting = highlightSetting,
+                                )
+                            }
+
+                            "App Ops" -> {
+                                com.sameerasw.essentials.ui.features.security.AppOpsSettingsUI(
+                                    mainViewModel = viewModel,
+                                    query = appOpsSearchState.text.toString(),
+                                    onPageChange = { page ->
+                                        if (page != appOpsPage) appOpsSearchState.clearText()
+                                        appOpsPage = page
+                                    },
+                                    modifier = Modifier.nestedScroll(nestedScrollConnection),
                                 )
                             }
 
@@ -1238,6 +1341,17 @@ fun FeatureSettingsScreen(
                                 )
                             }
 
+                            "Text Snippets" -> {
+                                SnippetsSettingsUI(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                    isAddSheetVisible = isAddSnippetSheetVisible,
+                                    onAddSheetVisibleChange = { isAddSnippetSheetVisible = it },
+                                    editingSnippet = editingSnippet,
+                                    onEditingSnippetChange = { editingSnippet = it },
+                                )
+                            }
+
                             "Batteries" -> {
                                 BatteriesSettingsUI(
                                     viewModel = viewModel,
@@ -1298,13 +1412,6 @@ fun FeatureSettingsScreen(
                                     watchViewModel = watchViewModel,
                                     modifier = Modifier.padding(top = 16.dp),
                                     highlightSetting = highlightSetting,
-                                )
-                            }
-
-                            "Watch Wireless Debugging" -> {
-                                WatchWirelessDebuggingSettingsUI(
-                                    viewModel = viewModel,
-                                    modifier = Modifier.padding(top = 16.dp),
                                 )
                             }
 
@@ -1374,6 +1481,22 @@ fun FeatureSettingsScreen(
 
                             ISLAND_NOTIFICATIONS_FEATURE_ID -> {
                                 IslandNotificationSettingsUI(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                    highlightSetting = highlightSetting,
+                                )
+                            }
+
+                            ISLAND_MEDIA_FEATURE_ID -> {
+                                IslandMediaSettingsUI(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                    highlightSetting = highlightSetting,
+                                )
+                            }
+
+                            ISLAND_BRIEF_FEATURE_ID -> {
+                                IslandBriefSettingsUI(
                                     viewModel = viewModel,
                                     modifier = Modifier.padding(top = 16.dp),
                                     highlightSetting = highlightSetting,
@@ -1511,7 +1634,7 @@ fun FeatureSettingsScreen(
                         )
                     }
                     // Bottom padding for toolbar
-                    if (featureId != "Quick settings tiles" && featureId != "Location reached") {
+                    if (featureId != "Quick settings tiles" && featureId != "Location reached" && featureId != "App Ops") {
                         androidx.compose.foundation.layout.Spacer(
                             modifier =
                                 Modifier.height(
@@ -1545,6 +1668,8 @@ fun FeatureSettingsScreen(
                                 when {
                                     isStandbyMultiSelecting -> R.drawable.rounded_mobiledata_arrows_24
                                     (featureId == "Island" || featureId in ISLAND_SUB_PAGE_IDS) -> R.drawable.rounded_play_arrow_24
+                                    featureId == "Text Snippets" -> R.drawable.rounded_add_24
+                                    featureId == "App Ops" -> R.drawable.rounded_search_24
                                     else -> null
                                 },
                             fabAction =
@@ -1555,14 +1680,38 @@ fun FeatureSettingsScreen(
                                             viewModel.triggerIslandPreview(context)
                                         }
                                     }
+                                    featureId == "Text Snippets" -> {
+                                        {
+                                            editingSnippet = null
+                                            isAddSnippetSheetVisible = true
+                                        }
+                                    }
+                                    featureId == "App Ops" -> { { appOpsSearchActive = true } }
                                     else -> null
                                 },
                             fabContentDescription =
                                 when {
                                     isStandbyMultiSelecting -> stringResource(R.string.action_move_bucket)
                                     (featureId == "Island" || featureId in ISLAND_SUB_PAGE_IDS) -> stringResource(R.string.action_preview)
+                                    featureId == "Text Snippets" -> stringResource(R.string.snippets_dialog_new_title)
+                                    featureId == "App Ops" -> stringResource(R.string.label_search_content_description)
                                     else -> null
                                 },
+                            search =
+                                if (featureId == "App Ops" && appOpsSearchActive) {
+                                    com.sameerasw.essentials.ui.navigation.BottomBarSearch(
+                                        state = appOpsSearchState,
+                                        placeholder =
+                                            stringResource(if (appOpsPage == 0) R.string.app_ops_search_apps else R.string.app_ops_search_ops),
+                                        onClose = {
+                                            appOpsSearchActive = false
+                                            appOpsSearchState.clearText()
+                                        },
+                                    )
+                                } else {
+                                    null
+                                },
+                            bottomBlurHeight = if (featureId == "App Ops") 130.dp else null,
                             onHelpClick =
                                 if (isStandbyMultiSelecting || (featureId == "Island" || featureId in ISLAND_SUB_PAGE_IDS)) {
                                     null

@@ -10,6 +10,9 @@
 
 package com.sameerasw.essentials.viewmodels
 
+import com.sameerasw.essentials.utils.StatusBarManager
+import com.sameerasw.essentials.utils.ServiceUtils
+import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.utils.NetworkUtil
 import android.content.Context
 import android.content.Intent
@@ -46,6 +49,7 @@ class StatusBarIconViewModel : ViewModel() {
     val isHideSystemIconsEnabled = mutableStateOf(false)
     val isHideSystemIconsLockedOnlyEnabled = mutableStateOf(false)
     val isHideClockEnabled = mutableStateOf(false)
+    val isHideClockOnLauncherEnabled = mutableStateOf(false)
     val isHideNotificationIconsEnabled = mutableStateOf(false)
     val islandHiddenIcons = mutableStateOf<Set<String>>(emptySet())
 
@@ -130,9 +134,6 @@ class StatusBarIconViewModel : ViewModel() {
         isWriteSettingsEnabled.value =
             com.sameerasw.essentials.utils.PermissionUtils
                 .canWriteSystemSettings(context)
-        loadStatusBarSettings(context)
-        loadAdvancedFlags(context)
-
         loadStatusBarSettings(context)
         loadAdvancedFlags(context)
 
@@ -486,6 +487,7 @@ class StatusBarIconViewModel : ViewModel() {
         }
         setAdvancedFlagEnabled(context, PREF_HIDE_SYSTEM_ICONS, false)
         setAdvancedFlagEnabled(context, PREF_HIDE_CLOCK, false)
+        setHideClockOnLauncherEnabled(context, false)
         setAdvancedFlagEnabled(context, PREF_HIDE_NOTIFICATION_ICONS, false)
         batteryPercentageMode.value = 0
         context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE).edit {
@@ -646,9 +648,9 @@ class StatusBarIconViewModel : ViewModel() {
         isHideSystemIconsLockedOnlyEnabled.value =
             prefs.getBoolean(PREF_HIDE_SYSTEM_ICONS_LOCKED_ONLY, false)
         isHideClockEnabled.value = prefs.getBoolean(PREF_HIDE_CLOCK, false)
+        isHideClockOnLauncherEnabled.value = prefs.getBoolean(SettingsRepository.KEY_HIDE_CLOCK_ON_LAUNCHER, false)
         isHideNotificationIconsEnabled.value = prefs.getBoolean(PREF_HIDE_NOTIFICATION_ICONS, false)
-        islandHiddenIcons.value =
-            com.sameerasw.essentials.data.repository.SettingsRepository(context).getIslandHideIcons()
+        islandHiddenIcons.value = SettingsRepository(context).getIslandHideIcons()
         applyAdvancedFlags(context)
     }
 
@@ -675,38 +677,41 @@ class StatusBarIconViewModel : ViewModel() {
         if (!enabled) {
             val islandId =
                 when (flagKey) {
-                    PREF_HIDE_SYSTEM_ICONS -> com.sameerasw.essentials.data.repository.SettingsRepository.ISLAND_HIDE_ICON_SYSTEM
-                    PREF_HIDE_CLOCK -> com.sameerasw.essentials.data.repository.SettingsRepository.ISLAND_HIDE_ICON_CLOCK
-                    PREF_HIDE_NOTIFICATION_ICONS -> com.sameerasw.essentials.data.repository.SettingsRepository.ISLAND_HIDE_ICON_NOTIFICATIONS
+                    PREF_HIDE_SYSTEM_ICONS -> SettingsRepository.ISLAND_HIDE_ICON_SYSTEM
+                    PREF_HIDE_CLOCK -> SettingsRepository.ISLAND_HIDE_ICON_CLOCK
+                    PREF_HIDE_NOTIFICATION_ICONS -> SettingsRepository.ISLAND_HIDE_ICON_NOTIFICATIONS
                     else -> null
                 }
             if (islandId != null && islandId in islandHiddenIcons.value) {
                 islandHiddenIcons.value = islandHiddenIcons.value - islandId
-                com.sameerasw.essentials.data.repository.SettingsRepository(context).setIslandHideIcons(islandHiddenIcons.value)
+                SettingsRepository(context).setIslandHideIcons(islandHiddenIcons.value)
             }
         }
         applyAdvancedFlags(context)
     }
 
+    fun setHideClockOnLauncherEnabled(context: Context, enabled: Boolean) {
+        isHideClockOnLauncherEnabled.value = enabled
+        SettingsRepository(context).putBoolean(SettingsRepository.KEY_HIDE_CLOCK_ON_LAUNCHER, enabled)
+        // Applying happens on the next app change, since we are not on the launcher right now
+        if (!enabled) StatusBarManager.requestRestore(context, StatusBarManager.REQUESTER_CLOCK_ON_LAUNCHER)
+        ServiceUtils.startRequiredServices(context)
+    }
+
     private fun applyAdvancedFlags(context: Context) {
-        val flags = mutableSetOf<String>()
-        if (isHideSystemIconsEnabled.value && !isHideSystemIconsLockedOnlyEnabled.value) {
-            flags.add(com.sameerasw.essentials.utils.StatusBarManager.FLAG_SYSTEM_ICONS)
-        }
-        if (isHideClockEnabled.value) flags.add(com.sameerasw.essentials.utils.StatusBarManager.FLAG_CLOCK)
-        if (isHideNotificationIconsEnabled.value) flags.add(com.sameerasw.essentials.utils.StatusBarManager.FLAG_NOTIFICATION_ICONS)
+        val flags =
+            buildSet {
+                if (isHideSystemIconsEnabled.value && !isHideSystemIconsLockedOnlyEnabled.value) {
+                    add(StatusBarManager.FLAG_SYSTEM_ICONS)
+                }
+                if (isHideClockEnabled.value) add(StatusBarManager.FLAG_CLOCK)
+                if (isHideNotificationIconsEnabled.value) add(StatusBarManager.FLAG_NOTIFICATION_ICONS)
+            }
 
         if (flags.isNotEmpty()) {
-            com.sameerasw.essentials.utils.StatusBarManager.requestDisable(
-                context,
-                ADVANCED_FLAGS_REQUESTER_ID,
-                flags,
-            )
+            StatusBarManager.requestDisable(context, ADVANCED_FLAGS_REQUESTER_ID, flags)
         } else {
-            com.sameerasw.essentials.utils.StatusBarManager.requestRestore(
-                context,
-                ADVANCED_FLAGS_REQUESTER_ID,
-            )
+            StatusBarManager.requestRestore(context, ADVANCED_FLAGS_REQUESTER_ID)
         }
     }
 }

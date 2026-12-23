@@ -36,6 +36,25 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.utils.AppUtil
+import com.sameerasw.essentials.services.LiveWallpaperService
+import com.sameerasw.essentials.services.DailyWallpaperWorker
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import com.sameerasw.essentials.ui.activities.WallpaperActivity
+import android.content.Intent
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
@@ -46,7 +65,7 @@ import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.AodCompatibilityInfoBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.AppSelectionSheet
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
-import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.viewmodels.MainViewModel
@@ -100,6 +119,29 @@ fun AodWallpaperSettingsUI(
         }
     }
 
+    var isDailyLiveActive by remember { mutableStateOf(false) }
+    var dailyPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    LifecycleResumeEffect(Unit) {
+        val active = DailyWallpaperWorker.isDailyLiveWallpaperActive(context, SettingsRepository(context))
+        if (active != isDailyLiveActive) {
+            isDailyLiveActive = active
+            viewModel.loadCurrentWallpaperBitmap(context)
+        }
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(isDailyLiveActive) {
+        dailyPreview =
+            if (!isDailyLiveActive) {
+                null
+            } else {
+                withContext(Dispatchers.IO) {
+                    LiveWallpaperService.latestDailyImageFile(context)?.let {
+                        AppUtil.decodeSampledBitmapFromFile(it.absolutePath, reqWidth = 160, reqHeight = 320)?.asImageBitmap()
+                    }
+                }
+            }
+    }
+
     Column(
         modifier =
             modifier
@@ -107,6 +149,43 @@ fun AodWallpaperSettingsUI(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        AnimatedVisibility(
+            visible = isDailyLiveActive,
+            enter = expandVertically(animationSpec = tween(durationMillis = 300)) + fadeIn(animationSpec = tween(durationMillis = 300)),
+            exit = shrinkVertically(animationSpec = tween(durationMillis = 300)) + fadeOut(animationSpec = tween(durationMillis = 300)),
+        ) {
+            RoundedCardContainer {
+                IconToggleItem(
+                    title = stringResource(R.string.feat_aod_wallpaper_use_daily_live),
+                    isChecked = viewModel.isAodWallpaperUseDailyLive.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setAodWallpaperUseDailyLive(checked)
+                        viewModel.loadCurrentWallpaperBitmap(context)
+                    },
+                    modifier = Modifier.whatsNewSetting(SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE, "AOD wallpaper").highlight("feat_aod_wallpaper_use_daily_live", highlightSetting),
+                    leadingIcon = {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(width = 32.dp, height = 56.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            dailyPreview?.let {
+                                Image(
+                                    bitmap = it,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         RoundedCardContainer {
             IconToggleItem(
                 iconRes = R.drawable.rounded_wallpaper_24,
@@ -127,7 +206,7 @@ fun AodWallpaperSettingsUI(
                 },
                 enabled = true,
                 onDisabledClick = { requestMainPermissions() },
-                modifier = Modifier.highlight(highlightSetting == "aod_wallpaper"),
+                modifier = Modifier.highlight("aod_wallpaper", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -143,7 +222,7 @@ fun AodWallpaperSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setAodWallpaperDisableOnDnd(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "aod_wallpaper_disable_on_dnd"),
+                    modifier = Modifier.highlight("aod_wallpaper_disable_on_dnd", highlightSetting),
                 )
             }
 
@@ -161,6 +240,7 @@ fun AodWallpaperSettingsUI(
                         increment = 5f,
                         valueFormatter = { "${it.toInt()}%" },
                         iconRes = R.drawable.rounded_visibility_24,
+                        modifier = Modifier.highlight("feat_aod_wallpaper_opacity", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -171,6 +251,7 @@ fun AodWallpaperSettingsUI(
                         increment = 1f,
                         valueFormatter = { if (it == 0f) context.getString(R.string.off) else "${it.toInt()}" },
                         iconRes = R.drawable.rounded_blur_on_24,
+                        modifier = Modifier.highlight("feat_aod_wallpaper_blur", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -181,6 +262,7 @@ fun AodWallpaperSettingsUI(
                         increment = 5f,
                         valueFormatter = { if (it == 0f) context.getString(R.string.off) else "${it.toInt()}%" },
                         iconRes = R.drawable.rounded_grain_24,
+                        modifier = Modifier.highlight("feat_aod_wallpaper_vignette", highlightSetting),
                     )
 
                     ConfigSliderItem(
@@ -191,6 +273,7 @@ fun AodWallpaperSettingsUI(
                         increment = 1f,
                         valueFormatter = { if (it == 0f) context.getString(R.string.off) else "${it.toInt()}" },
                         iconRes = R.drawable.rounded_invert_colors_24,
+                        modifier = Modifier.highlight("feat_aod_wallpaper_black_threshold", highlightSetting),
                     )
 
                     val timeoutOptions =
@@ -213,6 +296,7 @@ fun AodWallpaperSettingsUI(
                         title = stringResource(R.string.feat_aod_wallpaper_timeout),
                         selectedValue = selectedLabel,
                         iconRes = R.drawable.rounded_timer_24,
+                        modifier = Modifier.highlight("feat_aod_wallpaper_timeout", highlightSetting),
                     ) {
                         timeoutOptions.forEach { (optionValue, label) ->
                             SegmentedDropdownMenuItem(
@@ -242,6 +326,7 @@ fun AodWallpaperSettingsUI(
                                 if (secs < 60) "${secs}s" else if (secs % 60 == 0) "${secs / 60}m" else "${secs / 60}m ${secs % 60}s"
                             },
                             iconRes = R.drawable.rounded_timer_24,
+                            modifier = Modifier.highlight("feat_aod_wallpaper_custom_timeout_slider", highlightSetting),
                         )
                     }
                 }
@@ -285,24 +370,19 @@ fun AodWallpaperSettingsUI(
                             Pair(R.string.feat_aod_wallpaper_use_album_art, listOf("NOTIFICATION_LISTENER"))
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "aod_wallpaper_album_art"),
+                modifier = Modifier.highlight("aod_wallpaper_album_art", highlightSetting),
             )
 
-            AnimatedVisibility(
-                visible = isAlbumArtEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                IconToggleItem(
-                    iconRes = R.drawable.rounded_image_24,
-                    title = stringResource(R.string.feat_aod_wallpaper_share_lock),
-                    isChecked = viewModel.isAodWallpaperShareLock.value,
-                    onCheckedChange = { checked ->
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        viewModel.setAodWallpaperShareLock(checked)
-                    },
-                )
-            }
+            IconToggleItem(
+                iconRes = R.drawable.rounded_wallpaper_24,
+                title = stringResource(R.string.wallpaper_album_art_link),
+                showToggle = false,
+                onClick = {
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    context.startActivity(Intent(context, WallpaperActivity::class.java).putExtra("tab", "music"))
+                },
+                modifier = Modifier.whatsNewSetting("aod_wallpaper_album_art_link", "AOD wallpaper").highlight("wallpaper_album_art_link", highlightSetting),
+            )
 
             AnimatedVisibility(
                 visible = isAlbumArtEnabled,
@@ -318,7 +398,7 @@ fun AodWallpaperSettingsUI(
                         viewModel.setAodWallpaperKeepOnMedia(checked)
                     },
                     enabled = !isTimeoutNever,
-                    modifier = Modifier.highlight(highlightSetting == "aod_wallpaper_keep_on_media"),
+                    modifier = Modifier.highlight("aod_wallpaper_keep_on_media", highlightSetting),
                 )
             }
 
@@ -335,6 +415,7 @@ fun AodWallpaperSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         showMediaAppSelectionSheet = true
                     },
+                    modifier = Modifier.highlight("feat_aod_wallpaper_media_apps", highlightSetting),
                 )
             }
         }
@@ -367,7 +448,7 @@ fun AodWallpaperSettingsUI(
                         viewModel.setAodWallpaperExtendedMedia(checked)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "aod_wallpaper_extended_media"),
+                modifier = Modifier.highlight("aod_wallpaper_extended_media", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -383,7 +464,7 @@ fun AodWallpaperSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setAodWallpaperExtendedAppIcon(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "aod_wallpaper_extended_app_icon"),
+                    modifier = Modifier.highlight("aod_wallpaper_extended_app_icon", highlightSetting),
                 )
             }
 
@@ -400,6 +481,7 @@ fun AodWallpaperSettingsUI(
                     increment = 5f,
                     valueFormatter = { "${it.toInt()}%" },
                     iconRes = R.drawable.rounded_format_size_24,
+                    modifier = Modifier.highlight("status_glance_font_size_title", highlightSetting),
                 )
             }
         }
@@ -417,6 +499,7 @@ fun AodWallpaperSettingsUI(
                     compatSettings.putBoolean(SettingsRepository.KEY_AOD_WALLPAPER_COMPAT, checked)
                 },
                 onInfoClick = { showCompatInfoSheet = true },
+                modifier = Modifier.highlight("feat_aod_wallpaper_compat_title", highlightSetting),
             )
         }
 

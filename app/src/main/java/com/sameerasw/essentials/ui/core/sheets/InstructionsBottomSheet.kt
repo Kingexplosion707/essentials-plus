@@ -41,7 +41,10 @@ import com.sameerasw.essentials.ui.components.HelpAndGuidesContent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InstructionsBottomSheet(onDismissRequest: () -> Unit) {
+fun InstructionsBottomSheet(
+    onDismissRequest: () -> Unit,
+    highlightSetting: String? = null,
+) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     HelpSheetTracker.TrackOpen()
@@ -49,12 +52,14 @@ fun InstructionsBottomSheet(onDismissRequest: () -> Unit) {
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
+        insetContent = false,
     ) {
         LazyColumn(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
+            contentPadding = EssentialsBottomSheetDefaults.contentPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -69,7 +74,7 @@ fun InstructionsBottomSheet(onDismissRequest: () -> Unit) {
             }
 
             item {
-                HelpAndGuidesContent()
+                HelpAndGuidesContent(highlightSetting)
             }
 
             item {

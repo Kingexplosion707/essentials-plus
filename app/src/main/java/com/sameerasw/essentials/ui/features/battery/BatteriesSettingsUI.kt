@@ -9,6 +9,8 @@
 
 package com.sameerasw.essentials.ui.features.battery
 
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,7 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -89,6 +90,7 @@ fun BatteriesSettingsUI(
                         viewModel.setBatteryNotificationEnabled(enabled, context)
                     }
                 },
+                modifier = Modifier.highlight("batteries_notification_title"),
             )
 
             var showPercentage by remember {
@@ -111,6 +113,7 @@ fun BatteriesSettingsUI(
                     BatteriesPreviewTrigger.bump()
                     viewModel.setBluetoothDevicesEnabled(viewModel.isBluetoothDevicesEnabled.value, context)
                 },
+                modifier = Modifier.highlight("battery_show_percentage_title"),
             )
         }
 
@@ -154,6 +157,7 @@ fun BatteriesSettingsUI(
                         viewModel.setBluetoothDevicesEnabled(false, context)
                     }
                 },
+                modifier = Modifier.highlight("show_bluetooth_devices"),
             )
 
             if (isBluetoothEnabled && isPermissionGranted) {
@@ -186,6 +190,7 @@ fun BatteriesSettingsUI(
                         viewModel.setBluetoothDevicesEnabled(true, context)
                         BatteriesPreviewTrigger.bump()
                     },
+                    modifier = Modifier.highlight("battery_separate_channels_title"),
                 )
             }
         }
@@ -218,9 +223,7 @@ fun BatteriesSettingsUI(
                         vertical = 16.dp,
                     ),
                 colors =
-                    ListItemDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceBright,
-                    ),
+                    cardListItemColors(),
                 content = {
                     TranslatableText(
                         stringResId = R.string.limit_max_devices_summary,

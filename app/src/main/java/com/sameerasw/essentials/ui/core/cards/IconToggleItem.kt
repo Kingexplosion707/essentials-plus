@@ -10,6 +10,7 @@
 
 package com.sameerasw.essentials.ui.core.cards
 
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -29,9 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.sameerasw.essentials.ui.core.controls.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
@@ -53,7 +53,11 @@ import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.translation.TranslationManager
 import com.sameerasw.essentials.translation.ui.TranslationBottomSheet
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenu
+import com.sameerasw.essentials.ui.modifiers.CopyLinkMenuItem
+import com.sameerasw.essentials.ui.modifiers.rememberCopyLinkAction
 import com.sameerasw.essentials.utils.HapticUtil
+
+val LocalIconToggleStatus = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -77,6 +81,7 @@ fun IconToggleItem(
     trailingContent: (@Composable () -> Unit)? = null,
     infoText: String? = null,
     onInfoClick: (() -> Unit)? = null,
+    infoWarning: Boolean = false,
     dragHandle: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
@@ -110,8 +115,9 @@ fun IconToggleItem(
         }
     }
 
+    val copyLinkAction = rememberCopyLinkAction(modifier)
     val onLongClickAction: (() -> Unit)? =
-        if (isTranslationModeActive) {
+        if (isTranslationModeActive || copyLinkAction != null) {
             {
                 HapticUtil.performVirtualKeyHaptic(view)
                 showMenu = true
@@ -125,14 +131,22 @@ fun IconToggleItem(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
         ) {
-            com.sameerasw.essentials.translation.ui.TranslationMenuItems(
-                title = title,
-                description = finalDescription,
-                onSelectKey = { key ->
+            if (isTranslationModeActive) {
+                com.sameerasw.essentials.translation.ui.TranslationMenuItems(
+                    title = title,
+                    description = finalDescription,
+                    onSelectKey = { key ->
+                        showMenu = false
+                        translationSheetKey = key
+                    },
+                )
+            }
+            if (copyLinkAction != null) {
+                CopyLinkMenuItem {
                     showMenu = false
-                    translationSheetKey = key
-                },
-            )
+                    copyLinkAction()
+                }
+            }
         }
     }
 
@@ -209,7 +223,7 @@ fun IconToggleItem(
                                         painter = painterResource(id = R.drawable.rounded_info_24),
                                         contentDescription = infoText,
                                         modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (infoWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -235,9 +249,7 @@ fun IconToggleItem(
                     }
                     },
                     colors =
-                        ListItemDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceBright,
-                        ),
+                        cardListItemColors(),
                     content = {
                         Text(
                             text = title,
@@ -323,10 +335,11 @@ fun IconToggleItem(
                                         painter = painterResource(id = R.drawable.rounded_info_24),
                                         contentDescription = infoText,
                                         modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (infoWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
+                            LocalIconToggleStatus.current?.invoke()
                             if (onSettingsClick != null && enabled && finalIsChecked) {
                                 IconButton(
                                     onClick = {
@@ -368,9 +381,7 @@ fun IconToggleItem(
                     }
                     },
                     colors =
-                        ListItemDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceBright,
-                        ),
+                        cardListItemColors(),
                     content = {
                         Text(
                             text = title,
@@ -417,9 +428,7 @@ fun IconToggleItem(
                     },
                 trailingContent = trailingContent,
                 colors =
-                    ListItemDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceBright,
-                    ),
+                    cardListItemColors(),
                 content = {
                     Text(
                         text = title,

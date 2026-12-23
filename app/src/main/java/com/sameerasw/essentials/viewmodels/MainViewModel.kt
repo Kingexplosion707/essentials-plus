@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.viewmodels
 
+import com.sameerasw.essentials.domain.DIYTabs
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
@@ -26,7 +27,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.provider.CalendarContract
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
@@ -49,6 +49,7 @@ import androidx.work.WorkManager
 import com.sameerasw.essentials.EssentialsApp
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.island.service.CameraGeometryResolver
+import com.sameerasw.essentials.data.repository.CalendarRepository
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.data.repository.UpdateRepository
 import com.sameerasw.essentials.utils.LogManager
@@ -56,6 +57,8 @@ import com.sameerasw.essentials.domain.HapticFeedbackType
 import com.sameerasw.essentials.domain.MapsState
 import com.sameerasw.essentials.domain.controller.CaffeinateController
 import com.sameerasw.essentials.domain.diy.Action
+import com.sameerasw.essentials.domain.modes.ModesController
+import com.sameerasw.essentials.domain.modes.ModesRepository
 import com.sameerasw.essentials.domain.model.AppIcon
 import com.sameerasw.essentials.domain.model.AppSelection
 import com.sameerasw.essentials.domain.model.BackGestureAppConfig
@@ -73,11 +76,15 @@ import com.sameerasw.essentials.domain.model.PowerChoice
 import com.sameerasw.essentials.domain.model.RemapSlot
 import com.sameerasw.essentials.domain.model.ScaleAnimationsProfile
 import com.sameerasw.essentials.domain.model.SearchableItem
+import com.sameerasw.essentials.domain.model.Snippet
 import com.sameerasw.essentials.domain.model.SystemShortcutsState
 import com.sameerasw.essentials.domain.model.UpdateInfo
+import com.sameerasw.essentials.domain.registry.QSTileRegistry
 import com.sameerasw.essentials.domain.registry.SearchRegistry
 import com.sameerasw.essentials.services.AppUpdateWorker
 import com.sameerasw.essentials.services.CaffeinateWakeLockService
+import com.sameerasw.essentials.services.DailyWallpaperWorker
+import com.sameerasw.essentials.services.LiveWallpaperService
 import com.sameerasw.essentials.services.NotificationLightingService
 import com.sameerasw.essentials.services.receivers.FlashlightActionReceiver
 import com.sameerasw.essentials.services.receivers.SecurityDeviceAdminReceiver
@@ -94,6 +101,7 @@ import com.sameerasw.essentials.utils.RefreshRateUtils
 import com.sameerasw.essentials.utils.RootUtils
 import com.sameerasw.essentials.utils.ScreenshotCleaner
 import com.sameerasw.essentials.utils.PrivilegedMode
+import com.sameerasw.essentials.utils.QsTileBackup
 import com.sameerasw.essentials.utils.ShellUtils
 import com.sameerasw.essentials.utils.StatusBarInsetsUtils
 import com.sameerasw.essentials.utils.ShizukuUtils
@@ -104,6 +112,10 @@ import com.sameerasw.essentials.utils.UpdateNotificationHelper
 import com.sameerasw.essentials.island.service.IslandStatusBarHider
 import com.sameerasw.essentials.utils.overlay.writeTo
 import com.sameerasw.essentials.viewmodels.state.DashSettings
+import com.sameerasw.essentials.viewmodels.state.NotificationLightingSettings
+import com.sameerasw.essentials.viewmodels.state.AmbientMusicGlanceSettings
+import com.sameerasw.essentials.viewmodels.state.ConsciousGateSettings
+import com.sameerasw.essentials.viewmodels.state.KeyboardSettings
 import com.sameerasw.essentials.viewmodels.state.RippleSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -134,6 +146,9 @@ class MainViewModel : ViewModel() {
     val isNotificationLightingAccessibilityEnabled = mutableStateOf(false)
     val hapticFeedbackType = mutableStateOf(HapticFeedbackType.SUBTLE)
     val defaultTab = mutableStateOf(com.sameerasw.essentials.domain.DIYTabs.ESSENTIALS)
+    val toolbarTabs = mutableStateOf(DIYTabs.MOVABLE)
+    val isToolbarShowLabels = mutableStateOf(false)
+    val userDisplayName = mutableStateOf("")
     val selectedAppIcon = mutableStateOf(AppIcon.DEFAULT)
     val isDefaultBrowserSet = mutableStateOf(false)
     val onlyShowWhenScreenOff = mutableStateOf(true)
@@ -144,6 +159,8 @@ class MainViewModel : ViewModel() {
     val isButtonRemapPauseOnVolumeDialog = mutableStateOf(true)
     val shizukuDetectedDevicePath = mutableStateOf<String?>(null)
     val remapActions = mutableStateMapOf<RemapSlot, List<Action>>()
+    val remapIdleActions = mutableStateMapOf<RemapSlot, List<Action>>()
+    val remapIdleEnabled = mutableStateMapOf<RemapSlot, Boolean>()
     val powerChoices = mutableStateMapOf<RemapSlot, PowerChoice>()
     val isPowerCameraFlipEnabled = mutableStateOf(false)
     val isHilightNotificationsEnabled = mutableStateOf(false)
@@ -163,6 +180,7 @@ class MainViewModel : ViewModel() {
     val isAppVolumeEnabled = mutableStateOf(false)
     val isAppVolumeOverlayEnabled = mutableStateOf(false)
     val appVolumeLevels = mutableStateOf<Map<String, Float>>(emptyMap())
+    val appVolumeFocusIgnored = mutableStateOf<Set<String>>(emptySet())
     val remapHapticType = mutableStateOf(HapticFeedbackType.DOUBLE)
     val isDynamicNightLightEnabled = mutableStateOf(false)
     val isSmartPixelsEnabled = mutableStateOf(false)
@@ -171,8 +189,10 @@ class MainViewModel : ViewModel() {
 
     val isDuoEnabled = mutableStateOf(false)
     val isDuoIslandCombined = mutableStateOf(false)
+    val duoIslandCombinedMode = mutableStateOf(SettingsRepository.DUO_ISLAND_COMBINED_MODE_SINGLE)
     val isDuoTapForBrief = mutableStateOf(false)
     val isDuoHideOnShade = mutableStateOf(false)
+    val isDuoShowWhenIslandDismissed = mutableStateOf(false)
     val isDuoKeepInFullscreen = mutableStateOf(false)
     val isDuoDisableInteractionsInFullscreen = mutableStateOf(false)
     val isDuoAutoDetect = mutableStateOf(true)
@@ -184,6 +204,11 @@ class MainViewModel : ViewModel() {
     val duoCameraOffsetY = mutableFloatStateOf(3f)
     val duoCameraSize = mutableFloatStateOf(1.0f)
     val duoArcThickness = mutableFloatStateOf(4f)
+    val isDuoOutline = mutableStateOf(false)
+    val isDuoShadow = mutableStateOf(false)
+    val duoOutlineThickness = mutableFloatStateOf(1.5f)
+    val duoOutlineOpacity = mutableFloatStateOf(0.8f)
+    val duoOutlineColorMode = mutableIntStateOf(0)
     val duoDotSize = mutableFloatStateOf(4f)
     val duoRingRadius = mutableFloatStateOf(1.0f)
     val duoTimeTextScale = mutableFloatStateOf(1.0f)
@@ -191,6 +216,7 @@ class MainViewModel : ViewModel() {
     val isDuoShowBatteryPercentage = mutableStateOf(false)
     val isDuoBatteryPercentageOnlyColored = mutableStateOf(false)
     val isDuoBatteryChargingColorEnabled = mutableStateOf(true)
+    val isDuoBatteryChargingAnimationLoop = mutableStateOf(false)
     val duoBatteryChargingColor = mutableStateOf("auto")
     val isDuoBatteryPowerSaveColorEnabled = mutableStateOf(true)
     val duoBatteryPowerSaveColor = mutableStateOf("#FF9800")
@@ -205,6 +231,7 @@ class MainViewModel : ViewModel() {
     val isDuoShowNetworks = mutableStateOf(true)
     val isDuoDifferentiateWifi = mutableStateOf(true)
     val isDuoShowTime = mutableStateOf(false)
+    val isDuoHideTimeOnLauncher = mutableStateOf(false)
     val isDuoShowMedia = mutableStateOf(true)
     val isDuoRotateAlbumArt = mutableStateOf(false)
     val isDuoShowProgress = mutableStateOf(true)
@@ -213,6 +240,8 @@ class MainViewModel : ViewModel() {
     val isDuoHideWhenScreenOffOnlyIdle = mutableStateOf(false)
     val isDuoHideWhenLocked = mutableStateOf(false)
     val isDuoUseMaterialYou = mutableStateOf(true)
+    val isDuoMatchIslandColors = mutableStateOf(false)
+    val isDuoAdaptiveContrast = mutableStateOf(false)
     val duoCustomColor = mutableStateOf("#FFFFFF")
     val duoTapAction = mutableStateOf<Action?>(null)
     val duoDoubleTapAction = mutableStateOf<Action?>(null)
@@ -230,7 +259,9 @@ class MainViewModel : ViewModel() {
     val islandCameraOffsetY = mutableFloatStateOf(3f)
     val islandCameraSize = mutableFloatStateOf(1.0f)
     val islandMaxWidth = mutableFloatStateOf(360f)
+    val islandPeekWidth = mutableFloatStateOf(0f)
     val islandCutoutGap = mutableFloatStateOf(6f)
+    val isIslandCameraGapEnabled = mutableStateOf(true)
     val islandPaddingAround = mutableFloatStateOf(6f)
     val islandExpandedWidth = mutableFloatStateOf(360f)
     val islandExpandedRoundness = mutableFloatStateOf(24f)
@@ -243,7 +274,11 @@ class MainViewModel : ViewModel() {
     val isIslandKeepInFullscreen = mutableStateOf(false)
     val isIslandDisableInteractionsInFullscreen = mutableStateOf(false)
     val isIslandBondEdge = mutableStateOf(false)
+    val islandBondScale = mutableFloatStateOf(0.7f)
+    val isIslandAlwaysBond = mutableStateOf(false)
+    val isIslandBondKeepGap = mutableStateOf(false)
     val isIslandBalanceCompact = mutableStateOf(true)
+    val isIslandPersistentOrder = mutableStateOf(false)
     val isIslandNeuralExpressive = mutableStateOf(false)
     val isIslandNeuralExpressiveAlways = mutableStateOf(false)
     val isIslandTransparency = mutableStateOf(true)
@@ -257,11 +292,19 @@ class MainViewModel : ViewModel() {
     val isIslandSecondaryBubble = mutableStateOf(true)
     val islandMaxItems = mutableStateOf(2)
     val isIslandAlwaysGestures = mutableStateOf(false)
+    val isIslandAlwaysGesturesPortraitOnly = mutableStateOf(false)
+    val isIslandDismissible = mutableStateOf(true)
+    val isIslandSwipeSwitchBubbles = mutableStateOf(true)
+    val isIslandExpandedBubbles = mutableStateOf(false)
+    val isIslandNotifKeepProgress = mutableStateOf(true)
     val islandLandscapeTopSpacing = mutableFloatStateOf(0f)
     val isIslandDismissOnOutside = mutableStateOf(false)
+    val isIslandBriefAppSearch = mutableStateOf(false)
+    val isIslandGestureHints = mutableStateOf(true)
     val isIslandHideLiveUpdates = mutableStateOf(false)
     val isIslandHideStatusBarInsets = mutableStateOf(false)
     val islandExpandedScale = mutableFloatStateOf(1f)
+    val islandCarouselScale = mutableFloatStateOf(1f)
     val islandCameraPosition = mutableStateOf(SettingsRepository.ISLAND_CAMERA_POSITION_CENTER)
     val isIslandShowCalls = mutableStateOf(true)
     val isIslandShowTimers = mutableStateOf(true)
@@ -279,10 +322,17 @@ class MainViewModel : ViewModel() {
     val islandNavigationOnNew = mutableStateOf(SettingsRepository.ISLAND_NAVIGATION_ON_NEW_PEEK)
     val islandNavigationExpandDistance = mutableIntStateOf(200)
     val isIslandNavigationPeekAfterExpand = mutableStateOf(false)
+    val isIslandNavigationHideWhileDriving = mutableStateOf(false)
+    val isIslandNavigationHideInApp = mutableStateOf(false)
     val isIslandShowHotspot = mutableStateOf(false)
+    val isIslandShowDeviceState = mutableStateOf(false)
+    val isIslandShowStarlink = mutableStateOf(false)
     val isIslandShowDevices = mutableStateOf(true)
     val isIslandBriefEnabled = mutableStateOf(false)
+    val isLiveUpdatesEnabled = mutableStateOf(false)
+    val isMediaChipEnabled = mutableStateOf(false)
     val isIslandBriefShowAlarm = mutableStateOf(true)
+    val islandBriefEventCount = mutableIntStateOf(1)
     val islandDevicesBatteryOrder = mutableStateOf<List<String>>(emptyList())
     val islandExpandedPadding = mutableFloatStateOf(16f)
     val islandExpandedTopPadding = mutableFloatStateOf(0f)
@@ -294,21 +344,26 @@ class MainViewModel : ViewModel() {
     val isIslandCompactHideStatusBar = mutableStateOf(false)
     val isIslandHideWhenScreenOff = mutableStateOf(true)
     val islandTimeoutMs = mutableLongStateOf(4500L)
-    val isIslandLineStageEnabled = mutableStateOf(false)
+    val isIslandTimeoutAfterMarquee = mutableStateOf(false)
+    val isIslandLineStageEnabled = mutableStateOf(true)
+    val isIslandInlinePeek = mutableStateOf(true)
     val isIslandMediaPeekSongChange = mutableStateOf(true)
     val isIslandMediaKeepWhenPaused = mutableStateOf(true)
     val isIslandMediaShowPrevious = mutableStateOf(false)
     val isIslandMediaUseArtColor = mutableStateOf(true)
     val isIslandMediaBubble = mutableStateOf(false)
-    val isIslandMediaBubbleWide = mutableStateOf(false)
     val isIslandMediaBubbleFillArt = mutableStateOf(false)
+    val isIslandMediaKeepExpanded = mutableStateOf(false)
     val islandMediaPlayerStyle = mutableStateOf("default")
     val isIslandMediaShowLike = mutableStateOf(true)
+    val isIslandAttachments = mutableStateOf(true)
     val islandNotifPeekStyle = mutableStateOf(SettingsRepository.ISLAND_NOTIF_PEEK_STYLE_FULL)
-    val isIslandNotifKeepProgress = mutableStateOf(true)
     val isIslandNotifQueue = mutableStateOf(true)
     val islandSecondaryBubbleSide = mutableStateOf(SettingsRepository.ISLAND_CAMERA_POSITION_LEFT)
+    val isIslandSecondaryBubbleSplit = mutableStateOf(false)
+    val islandLiveOrder = mutableStateOf(SettingsRepository.ISLAND_LIVE_ORDER_RECENT)
     val isIslandNotifSkipSilent = mutableStateOf(true)
+    val isIslandNotifShowTime = mutableStateOf(true)
     val isIslandNotifFollowDnd = mutableStateOf(true)
     val isIslandNotifFilterApps = mutableStateOf(false)
     val isIslandShowNotifications = mutableStateOf(true)
@@ -316,6 +371,12 @@ class MainViewModel : ViewModel() {
     val islandNotifHubIcons = mutableIntStateOf(0)
     val isIslandNotifHubIncludeSilent = mutableStateOf(false)
     val isIslandNotifHubGroupByApps = mutableStateOf(false)
+    val islandNotifDismissElasticity = mutableFloatStateOf(1f)
+    val islandNotifPreviewLines = mutableIntStateOf(2)
+    val isIslandNotifDismissalUndo = mutableStateOf(true)
+    val isIslandNotifTapToExpand = mutableStateOf(false)
+    val isIslandNotifSummaries = mutableStateOf(false)
+    val isIslandNotifForceDismissOnOpen = mutableStateOf(false)
     val isIslandNotifHubPreferChatPictures = mutableStateOf(true)
     val islandNotifHubOrder = mutableStateOf(SettingsRepository.ISLAND_NOTIF_HUB_ORDER_DYNAMIC)
     val islandNotifHubOverflow = mutableStateOf(com.sameerasw.essentials.island.model.QueueOverflow.Number)
@@ -326,12 +387,23 @@ class MainViewModel : ViewModel() {
     val islandOtpTimeoutMs = mutableLongStateOf(60_000L)
     val isIslandShowGlow = mutableStateOf(true)
     val islandGlowIntensity = mutableFloatStateOf(1f)
+    val islandGlowSize = mutableFloatStateOf(1f)
+    val isIslandGlowDynamic = mutableStateOf(true)
+    val islandGlowColor = mutableStateOf(SettingsRepository.ISLAND_GLOW_DEFAULT_COLOR)
     val isIslandNotifThemedBubble = mutableStateOf(false)
     val isIslandBorderOutline = mutableStateOf(false)
     val islandBorderOutlineColor = mutableStateOf(SettingsRepository.ISLAND_BORDER_OUTLINE_DEFAULT_COLOR)
     val isIslandBorderOutlineDynamic = mutableStateOf(false)
     val islandBorderOutlineThickness = mutableFloatStateOf(1f)
     val isIslandBorderOutlineHiddenWhenExpanded = mutableStateOf(false)
+    val isIslandShadow = mutableStateOf(false)
+    val islandShadowBlur = mutableFloatStateOf(16f)
+    val islandShadowSpread = mutableFloatStateOf(0f)
+    val islandShadowOffsetY = mutableFloatStateOf(4f)
+    val islandShadowOpacity = mutableFloatStateOf(0.5f)
+    val isIslandShadowDynamic = mutableStateOf(false)
+    val isIslandShadowInvertDark = mutableStateOf(false)
+    val islandShadowWhen = mutableStateOf(SettingsRepository.ISLAND_SHADOW_WHEN_ALWAYS)
     val isIslandPulseShadow = mutableStateOf(false)
     val islandPulseShadowBlur = mutableFloatStateOf(20f)
     val islandPulseShadowSpread = mutableFloatStateOf(6f)
@@ -349,6 +421,7 @@ class MainViewModel : ViewModel() {
     val islandDevicesBatteryStyle = mutableStateOf(SettingsRepository.ISLAND_BATTERY_STYLE_RING)
     val isIslandBatteryPercentageEnabled = mutableStateOf(false)
     val isIslandBatteryPercentageConditional = mutableStateOf(false)
+    val isIslandBatteryStatusIcon = mutableStateOf(false)
     val isIslandBatteryIconConditional = mutableStateOf(false)
     val isIslandBatteryOnlyLow = mutableStateOf(false)
     val isIslandDevicesBatteryOnlyLow = mutableStateOf(false)
@@ -375,6 +448,7 @@ class MainViewModel : ViewModel() {
     val islandCalendarIcons = mutableStateOf<Map<Long, String>>(emptyMap())
     val isStatusGlanceShowMedia = mutableStateOf(true)
     val isStatusGlanceShowTime = mutableStateOf(true)
+    val isStatusGlanceShowSeconds = mutableStateOf(false)
     val isStatusGlanceBackgroundPill = mutableStateOf(false)
     val isStatusGlanceAlbumArtColors = mutableStateOf(true)
     val isStatusGlanceHideWhenFullscreen = mutableStateOf(true)
@@ -439,7 +513,8 @@ class MainViewModel : ViewModel() {
     val isAodWallpaperUseAlbumArt = mutableStateOf(false)
     val isAodWallpaperDisableOnDnd = mutableStateOf(false)
     val isAodWallpaperKeepOnMedia = mutableStateOf(false)
-    val isAodWallpaperShareLock = mutableStateOf(false)
+    val isWallpaperAlbumArtLock = mutableStateOf(false)
+    val isAodWallpaperUseDailyLive = mutableStateOf(false)
     val isAodWallpaperExtendedMedia = mutableStateOf(false)
     val isAodWallpaperExtendedAppIcon = mutableStateOf(false)
     val aodWallpaperExtendedTextScale = mutableFloatStateOf(1f)
@@ -454,6 +529,7 @@ class MainViewModel : ViewModel() {
     val screenshotsCleanedBytes = mutableLongStateOf(0L)
     val faceUnlockMaxBrightness = mutableIntStateOf(100)
     val faceUnlockAmbientThreshold = mutableFloatStateOf(10f)
+    val faceUnlockPillPosition = mutableIntStateOf(-1)
     val isFaceUnlockTriggerUnlock = mutableStateOf(true)
     val isFaceUnlockAutoIlluminate = mutableStateOf(false)
     val isFaceUnlockLightTint = mutableStateOf(false)
@@ -467,6 +543,7 @@ class MainViewModel : ViewModel() {
     val isWhatsNewVisible = mutableStateOf(false)
     val dnsPresets = mutableStateListOf<DnsPreset>()
     val addedQSTiles = mutableStateOf<Set<String>>(emptySet())
+    val pendingQsTiles = mutableStateOf<Map<String, QsTileBackup.Placement>>(emptyMap())
     val isHideGestureBarEnabled = mutableStateOf(false)
     val isHideGestureBarOnLauncherEnabled = mutableStateOf(false)
     val isCircleToSearchGestureEnabled = mutableStateOf(false)
@@ -481,6 +558,7 @@ class MainViewModel : ViewModel() {
     val networkDownloadRateLimit = mutableIntStateOf(-1)
     val isMobileDataAlwaysOnEnabled = mutableStateOf(false)
     val isWirelessDisplayCertificationEnabled = mutableStateOf(false)
+    val isStayOnWeakWifiEnabled = mutableStateOf(false)
     val isTransparentNavigationBarEnabled = mutableStateOf(false)
     val isSplitScreenGestureEnabled = mutableStateOf(false)
     val isPreferGpuComposingEnabled = mutableStateOf(false)
@@ -524,8 +602,6 @@ class MainViewModel : ViewModel() {
     val shutUpRestoreMode = mutableStateOf("Notify")
     val shutUpKeyboard = mutableStateOf("")
     val shizukuAuthToken = mutableStateOf("")
-    val edgeLightingSweepSelectedShapes = mutableStateOf<Set<String>>(emptySet())
-
     data class CalendarAccount(
         val id: Long,
         val name: String,
@@ -543,31 +619,13 @@ class MainViewModel : ViewModel() {
     val isDeveloperModeEnabled = mutableStateOf(false)
     val isNotificationPolicyAccessGranted = mutableStateOf(false)
     val skipSilentNotifications = mutableStateOf(true)
-    val notificationLightingStyle = mutableStateOf(NotificationLightingStyle.STROKE)
-    val notificationLightingColorMode = mutableStateOf(NotificationLightingColorMode.SYSTEM)
-    val notificationLightingCustomColor = mutableIntStateOf(0xFF6200EE.toInt()) // Default purple
-    val notificationLightingPulseCount = mutableStateOf(1f)
-    val notificationLightingPulseDuration = mutableStateOf(3000f)
-    val notificationLightingIndicatorX = mutableStateOf(50f) // 0-100 percentage
-    val notificationLightingIndicatorY = mutableStateOf(2f) // 0-100 percentage, default top
-    val notificationLightingIndicatorScale = mutableStateOf(1.0f)
-    val notificationLightingGlowSides =
-        mutableStateOf(setOf(NotificationLightingSide.LEFT, NotificationLightingSide.RIGHT))
-    val notificationLightingSweepPosition = mutableStateOf(NotificationLightingSweepPosition.CENTER)
-    val notificationLightingSweepThickness = mutableFloatStateOf(8f)
-    val notificationLightingSweepRandomShapes = mutableStateOf(false)
-    val notificationLightingSystemMode = mutableIntStateOf(0) // 0: Charging ripple, 1: Auth ripple
+    val lighting = NotificationLightingSettings { settingsRepository }
     val ripple = RippleSettings { settingsRepository }
     val dash = DashSettings { settingsRepository }
     val skipPersistentNotifications = mutableStateOf(false)
     val isAppLockEnabled = mutableStateOf(false)
     val appLockAutoLockDelayIndex = mutableIntStateOf(0)
-    val isConsciousGateEnabled = mutableStateOf(false)
-    val consciousGateDelaySeconds = mutableIntStateOf(5)
-    val consciousGateReappearMinutes = mutableIntStateOf(0)
-    val isConsciousGateFeelEverySecondEnabled = mutableStateOf(false)
-    val consciousGateTitle = mutableStateOf("")
-    val consciousGateMessage = mutableStateOf("")
+    val consciousGate = ConsciousGateSettings { settingsRepository }
     val isUseUsageAccess = mutableStateOf(false)
     val isHiddenDebuggingSupport = mutableStateOf(false)
     val isFreezeWhenLockedEnabled = mutableStateOf(false)
@@ -581,6 +639,9 @@ class MainViewModel : ViewModel() {
     val freezeTags = mutableStateOf<List<com.sameerasw.essentials.domain.model.AppTag>>(emptyList())
     val freezeAppTagMap = mutableStateOf<Map<String, List<String>>>(emptyMap())
     val isFreezeTagColorCodedEnabled = mutableStateOf(false)
+    val freezeSort = mutableStateOf(com.sameerasw.essentials.domain.model.AppSort.NAME)
+    val isFreezeSaveLastSelection = mutableStateOf(false)
+    val freezeSelectedTagId = mutableStateOf<String?>(null)
 
     // Search state
     val searchQuery = mutableStateOf("")
@@ -604,6 +665,10 @@ class MainViewModel : ViewModel() {
     val hasPendingUpdates = mutableStateOf(false)
 
     val isPitchBlackThemeEnabled = mutableStateOf(false)
+    val appColorSeed = mutableStateOf(0)
+    val appColorStyle = mutableStateOf<String?>(null)
+    val appColorVariant = mutableStateOf("Bright")
+    val useSystemFont = mutableStateOf(false)
     val isGenAIAutomationEnabled = mutableStateOf(false)
     val isLocationReachedFullScreenAlarmEnabled = mutableStateOf(true)
 
@@ -619,24 +684,14 @@ class MainViewModel : ViewModel() {
     val isMotionBlurSettingEnabled = mutableStateOf(false)
     val motionBlurScale = mutableFloatStateOf(1.0f)
     val isOnlineHelpMediaEnabled = mutableStateOf(true)
+    val isSeasonalEffectsEnabled = mutableStateOf(true)
     val isShakeForHelpEnabled = mutableStateOf(true)
     val isSwipeTabsEnabled = mutableStateOf(true)
     val sentryReportMode = mutableStateOf("auto")
     val isPowerSaveModeEnabled = mutableStateOf(false)
     private var powerSaveReceiver: BroadcastReceiver? = null
 
-    // Keyboard Customization
-    val keyboardHeight = mutableFloatStateOf(54f)
-    val keyboardBottomPadding = mutableFloatStateOf(0f)
-    val keyboardRoundness = mutableFloatStateOf(24f)
-    val isKeyboardHapticsEnabled = mutableStateOf(true)
-    val isKeyboardFunctionsBottom = mutableStateOf(false)
-    val keyboardFunctionsPadding = mutableFloatStateOf(0f)
-    val keyboardHapticStrength = mutableFloatStateOf(0.5f)
-    val keyboardShape = mutableIntStateOf(0) // 0=Round, 1=Flat, 2=Inverse
-    val isKeyboardAlwaysDark = mutableStateOf(false)
-    val isKeyboardPitchBlack = mutableStateOf(false)
-    val isKeyboardClipboardEnabled = mutableStateOf(true)
+    val keyboard = KeyboardSettings { settingsRepository }
     val isKeyboardEnabled = mutableStateOf(false)
     val isKeyboardSelected = mutableStateOf(false)
     val isWriteSettingsEnabled = mutableStateOf(false)
@@ -647,8 +702,11 @@ class MainViewModel : ViewModel() {
     val isUserDictionaryEnabled = mutableStateOf(false)
     val userDictionaryWords = mutableStateOf<Map<String, Long>>(emptyMap())
     val isUserDictionarySheetVisible = mutableStateOf(false)
-    val isLongPressSymbolsEnabled = mutableStateOf(false)
-    val isAccentedCharactersEnabled = mutableStateOf(false)
+    val isTextSnippetsEnabled = mutableStateOf(false)
+    val snippetPrefix = mutableStateOf(";")
+    val textSnippets = mutableStateOf<List<Snippet>>(emptyList())
+
+    val ambientGlance = AmbientMusicGlanceSettings { settingsRepository }
 
     // AirSync Bridge
     val isAirSyncConnectionEnabled = mutableStateOf(false)
@@ -658,15 +716,6 @@ class MainViewModel : ViewModel() {
     val isMacConnected = mutableStateOf(false)
     val batteryWidgetMaxDevices = mutableIntStateOf(8)
     val isBatteryWidgetBackgroundEnabled = mutableStateOf(true)
-    val isAmbientMusicGlanceDockedModeEnabled = mutableStateOf(false)
-    val isAmbientMusicGlanceRandomShapesEnabled = mutableStateOf(false)
-    val ambientMusicGlanceAlbumArtMode = mutableStateOf("default")
-    val ambientMusicGlanceClockSize = mutableIntStateOf(80)
-    val ambientMusicGlanceClockWeight = mutableIntStateOf(400)
-    val ambientMusicGlanceClockWidth = mutableIntStateOf(100)
-    val ambientMusicGlanceClockRoundness = mutableIntStateOf(50)
-    val isAmbientMusicGlanceForceFillWhileChargingEnabled = mutableStateOf(false)
-    val isAmbientMusicGlanceRespectNotificationsEnabled = mutableStateOf(true)
     val scaleAnimationsMode = mutableStateOf("default")
     val isTouchSensitivityEnabled = mutableStateOf(false)
     val isAutoRotateEnabled = mutableStateOf(false)
@@ -829,6 +878,14 @@ class MainViewModel : ViewModel() {
                     SettingsRepository.KEY_DUO_CAMERA_SIZE ->
                         duoCameraSize.floatValue = settingsRepository.getDuoCameraSize()
 
+                    SettingsRepository.KEY_DUO_OUTLINE_ENABLED ->
+                        isDuoOutline.value = settingsRepository.isDuoOutlineEnabled()
+                    SettingsRepository.KEY_DUO_OUTLINE_THICKNESS ->
+                        duoOutlineThickness.floatValue = settingsRepository.getDuoOutlineThickness()
+                    SettingsRepository.KEY_DUO_OUTLINE_COLOR_MODE ->
+                        duoOutlineColorMode.intValue = settingsRepository.getDuoOutlineColorMode()
+                    SettingsRepository.KEY_DUO_OUTLINE_OPACITY ->
+                        duoOutlineOpacity.floatValue = settingsRepository.getDuoOutlineOpacity()
                     SettingsRepository.KEY_DUO_ARC_THICKNESS ->
                         duoArcThickness.floatValue = settingsRepository.getDuoArcThickness()
 
@@ -852,6 +909,9 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_DUO_BATTERY_CHARGING_COLOR_ENABLED ->
                         isDuoBatteryChargingColorEnabled.value = settingsRepository.isDuoBatteryChargingColorEnabled()
+
+                    SettingsRepository.KEY_DUO_BATTERY_CHARGING_ANIMATION_LOOP ->
+                        isDuoBatteryChargingAnimationLoop.value = settingsRepository.isDuoBatteryChargingAnimationLoopEnabled()
 
                     SettingsRepository.KEY_DUO_BATTERY_CHARGING_COLOR ->
                         duoBatteryChargingColor.value = settingsRepository.getDuoBatteryChargingColor()
@@ -916,6 +976,12 @@ class MainViewModel : ViewModel() {
                     SettingsRepository.KEY_DUO_USE_MATERIAL_YOU ->
                         isDuoUseMaterialYou.value = settingsRepository.isDuoUseMaterialYouEnabled()
 
+                    SettingsRepository.KEY_DUO_MATCH_ISLAND_COLORS ->
+                        isDuoMatchIslandColors.value = settingsRepository.isDuoMatchIslandColorsEnabled()
+
+                    SettingsRepository.KEY_DUO_ADAPTIVE_CONTRAST ->
+                        isDuoAdaptiveContrast.value = settingsRepository.isDuoAdaptiveContrastEnabled()
+
                     SettingsRepository.KEY_DUO_CUSTOM_COLOR ->
                         duoCustomColor.value = settingsRepository.getDuoCustomColor()
 
@@ -957,9 +1023,14 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_ISLAND_MAX_WIDTH ->
                         islandMaxWidth.floatValue = settingsRepository.getIslandMaxWidth()
+                    SettingsRepository.KEY_ISLAND_PEEK_WIDTH ->
+                        islandPeekWidth.floatValue = settingsRepository.getIslandPeekWidth()
 
                     SettingsRepository.KEY_ISLAND_CUTOUT_GAP ->
                         islandCutoutGap.floatValue = settingsRepository.getIslandCutoutGap()
+
+                    SettingsRepository.KEY_ISLAND_CAMERA_GAP_ENABLED ->
+                        isIslandCameraGapEnabled.value = settingsRepository.isIslandCameraGapEnabled()
 
                     SettingsRepository.KEY_ISLAND_PADDING_AROUND ->
                         islandPaddingAround.floatValue = settingsRepository.getIslandPaddingAround()
@@ -980,6 +1051,8 @@ class MainViewModel : ViewModel() {
                     SettingsRepository.KEY_ISLAND_TIMEOUT_MS ->
                         islandTimeoutMs.longValue = settingsRepository.getIslandTimeoutMs()
 
+                    SettingsRepository.KEY_ISLAND_INLINE_PEEK ->
+                        isIslandInlinePeek.value = settingsRepository.isIslandInlinePeekEnabled()
                     SettingsRepository.KEY_ISLAND_LINE_STAGE_ENABLED ->
                         isIslandLineStageEnabled.value = settingsRepository.isIslandLineStageEnabled()
 
@@ -1001,6 +1074,9 @@ class MainViewModel : ViewModel() {
                     SettingsRepository.KEY_ISLAND_MEDIA_SHOW_LIKE ->
                         isIslandMediaShowLike.value = settingsRepository.isIslandMediaShowLikeEnabled()
 
+                    SettingsRepository.KEY_ISLAND_ATTACHMENTS ->
+                        isIslandAttachments.value = settingsRepository.isIslandAttachmentsEnabled()
+
                     SettingsRepository.KEY_ISLAND_NOTIF_PEEK_STYLE ->
                         islandNotifPeekStyle.value = settingsRepository.getIslandNotifPeekStyle()
 
@@ -1010,8 +1086,20 @@ class MainViewModel : ViewModel() {
                     SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SIDE ->
                         islandSecondaryBubbleSide.value = settingsRepository.getIslandSecondaryBubbleSide()
 
+                    SettingsRepository.KEY_ISLAND_SWIPE_SWITCH_BUBBLES ->
+                        isIslandSwipeSwitchBubbles.value = settingsRepository.isIslandSwipeSwitchBubblesEnabled()
+
+                    SettingsRepository.KEY_ISLAND_SECONDARY_BUBBLE_SPLIT ->
+                        isIslandSecondaryBubbleSplit.value = settingsRepository.isIslandSecondaryBubbleSplitEnabled()
+
+                    SettingsRepository.KEY_ISLAND_LIVE_ORDER ->
+                        islandLiveOrder.value = settingsRepository.getIslandLiveOrder()
+
                     SettingsRepository.KEY_ISLAND_NOTIF_SKIP_SILENT ->
                         isIslandNotifSkipSilent.value = settingsRepository.isIslandNotifSkipSilentEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_SHOW_TIME ->
+                        isIslandNotifShowTime.value = settingsRepository.isIslandNotifShowTimeEnabled()
 
                     SettingsRepository.KEY_ISLAND_NOTIF_FOLLOW_DND ->
                         isIslandNotifFollowDnd.value = settingsRepository.isIslandNotifFollowDndEnabled()
@@ -1029,6 +1117,23 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_ISLAND_NOTIF_HUB_GROUP ->
                         isIslandNotifHubGroupByApps.value = settingsRepository.isIslandNotifHubGroupByApps()
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_SUMMARIES ->
+                        isIslandNotifSummaries.value = settingsRepository.isIslandNotifSummariesEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_TAP_TO_EXPAND ->
+                        isIslandNotifTapToExpand.value = settingsRepository.isIslandNotifTapToExpandEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_DISMISSAL_UNDO ->
+                        isIslandNotifDismissalUndo.value = settingsRepository.isIslandNotifDismissalUndoEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_DISMISS_ELASTICITY -> {
+                        islandNotifDismissElasticity.floatValue = settingsRepository.getIslandNotifDismissElasticity()
+                        islandNotifPreviewLines.intValue = settingsRepository.getIslandNotifPreviewLines()
+                    }
+
+                    SettingsRepository.KEY_ISLAND_NOTIF_FORCE_DISMISS_ON_OPEN ->
+                        isIslandNotifForceDismissOnOpen.value = settingsRepository.isIslandNotifForceDismissOnOpen()
 
                     SettingsRepository.KEY_ISLAND_NOTIF_HUB_CHAT_PICTURES ->
                         isIslandNotifHubPreferChatPictures.value = settingsRepository.isIslandNotifHubPreferChatPictures()
@@ -1056,6 +1161,12 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_ISLAND_NAVIGATION_PEEK_AFTER_EXPAND ->
                         isIslandNavigationPeekAfterExpand.value = settingsRepository.isIslandNavigationPeekAfterExpandEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NAVIGATION_HIDE_WHILE_DRIVING ->
+                        isIslandNavigationHideWhileDriving.value = settingsRepository.isIslandNavigationHideWhileDrivingEnabled()
+
+                    SettingsRepository.KEY_ISLAND_NAVIGATION_HIDE_IN_APP ->
+                        isIslandNavigationHideInApp.value = settingsRepository.isIslandNavigationHideInAppEnabled()
 
                     SettingsRepository.KEY_ISLAND_CATCH_UP_ENABLED ->
                         isIslandCatchUpEnabled.value = settingsRepository.isIslandCatchUpEnabled()
@@ -1107,6 +1218,9 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_STATUS_GLANCE_SHOW_TIME ->
                         isStatusGlanceShowTime.value = settingsRepository.isStatusGlanceShowTimeEnabled()
+
+                    SettingsRepository.KEY_STATUS_GLANCE_SHOW_SECONDS ->
+                        isStatusGlanceShowSeconds.value = settingsRepository.isStatusGlanceShowSecondsEnabled()
 
                     SettingsRepository.KEY_STATUS_GLANCE_BACKGROUND_PILL ->
                         isStatusGlanceBackgroundPill.value = settingsRepository.isStatusGlanceBackgroundPillEnabled()
@@ -1244,9 +1358,19 @@ class MainViewModel : ViewModel() {
                         isPitchBlackThemeEnabled.value =
                             settingsRepository.getBoolean(key)
 
+                    SettingsRepository.KEY_USE_SYSTEM_FONT ->
+                        useSystemFont.value = settingsRepository.getBoolean(key)
+
                     SettingsRepository.KEY_LOCATION_REACHED_FULL_SCREEN_ALARM_ENABLED ->
                         isLocationReachedFullScreenAlarmEnabled.value =
                             settingsRepository.getLocationReachedFullScreenAlarmEnabled()
+
+                    SettingsRepository.KEY_TEXT_SNIPPETS_ENABLED,
+                    SettingsRepository.KEY_TEXT_SNIPPETS_PREFIX,
+                    SettingsRepository.KEY_TEXT_SNIPPETS_DATA,
+                    -> {
+                        loadTextSnippets()
+                    }
 
                     SettingsRepository.KEY_ENABLE_UNSUPPORTED_FEATURES -> {
                         isEnableUnsupportedFeatures.value =
@@ -1261,57 +1385,7 @@ class MainViewModel : ViewModel() {
                             settingsRepository.isSecureSensitiveTilesEnabled()
                     }
 
-                    SettingsRepository.KEY_KEYBOARD_HEIGHT ->
-                        keyboardHeight.floatValue =
-                            settingsRepository.getFloat(key, 54f)
-
-                    SettingsRepository.KEY_KEYBOARD_BOTTOM_PADDING ->
-                        keyboardBottomPadding.floatValue =
-                            settingsRepository.getFloat(key, 0f)
-
-                    SettingsRepository.KEY_KEYBOARD_ROUNDNESS ->
-                        keyboardRoundness.floatValue =
-                            settingsRepository.getFloat(key, 24f)
-
-                    SettingsRepository.KEY_KEYBOARD_HAPTICS_ENABLED ->
-                        isKeyboardHapticsEnabled.value =
-                            settingsRepository.getBoolean(key)
-
-                    SettingsRepository.KEY_KEYBOARD_FUNCTIONS_BOTTOM ->
-                        isKeyboardFunctionsBottom.value =
-                            settingsRepository.getBoolean(key)
-
-                    SettingsRepository.KEY_KEYBOARD_FUNCTIONS_PADDING ->
-                        keyboardFunctionsPadding.floatValue =
-                            settingsRepository.getFloat(key, 0f)
-
-                    SettingsRepository.KEY_KEYBOARD_HAPTIC_STRENGTH ->
-                        keyboardHapticStrength.floatValue =
-                            settingsRepository.getFloat(key, 0.5f)
-
-                    SettingsRepository.KEY_KEYBOARD_SHAPE ->
-                        keyboardShape.intValue =
-                            settingsRepository.getInt(key, 0)
-
-                    SettingsRepository.KEY_KEYBOARD_ALWAYS_DARK ->
-                        isKeyboardAlwaysDark.value =
-                            settingsRepository.getBoolean(key, false)
-
-                    SettingsRepository.KEY_KEYBOARD_PITCH_BLACK ->
-                        isKeyboardPitchBlack.value =
-                            settingsRepository.getBoolean(key, false)
-
-                    SettingsRepository.KEY_KEYBOARD_CLIPBOARD_ENABLED ->
-                        isKeyboardClipboardEnabled.value =
-                            settingsRepository.getBoolean(key, true)
-
-                    SettingsRepository.KEY_KEYBOARD_LONG_PRESS_SYMBOLS ->
-                        isLongPressSymbolsEnabled.value =
-                            settingsRepository.getBoolean(key, false)
-
-                    SettingsRepository.KEY_KEYBOARD_ACCENTED_CHARACTERS ->
-                        isAccentedCharactersEnabled.value =
-                            settingsRepository.getBoolean(key, false)
+                    in KeyboardSettings.KEYS -> keyboard.load()
 
                     SettingsRepository.KEY_AIRSYNC_CONNECTION_ENABLED ->
                         isAirSyncConnectionEnabled.value =
@@ -1365,14 +1439,9 @@ class MainViewModel : ViewModel() {
                         isLikeSongAodOverlayEnabled.value = settingsRepository.getBoolean(key)
                     }
 
-                    SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_ENABLED -> {
-                        isAmbientMusicGlanceEnabled.value = settingsRepository.getBoolean(key)
-                    }
-
-                    SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_DOCKED_MODE -> {
-                        isAmbientMusicGlanceDockedModeEnabled.value =
-                            settingsRepository.getBoolean(key)
-                    }
+                    SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_ENABLED,
+                    SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_DOCKED_MODE,
+                    -> ambientGlance.load()
 
                     SettingsRepository.KEY_CALENDAR_SYNC_ENABLED -> {
                         isCalendarSyncEnabled.value = settingsRepository.getBoolean(key)
@@ -1465,8 +1534,12 @@ class MainViewModel : ViewModel() {
                         isAodWallpaperUseAlbumArt.value =
                             settingsRepository.getBoolean(key)
 
-                    SettingsRepository.KEY_AOD_WALLPAPER_SHARE_LOCK ->
-                        isAodWallpaperShareLock.value =
+                    SettingsRepository.KEY_WALLPAPER_ALBUM_ART_LOCK ->
+                        isWallpaperAlbumArtLock.value =
+                            settingsRepository.getBoolean(key)
+
+                    SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE ->
+                        isAodWallpaperUseDailyLive.value =
                             settingsRepository.getBoolean(key)
 
                     SettingsRepository.KEY_AOD_WALLPAPER_KEEP_ON_MEDIA ->
@@ -1512,6 +1585,9 @@ class MainViewModel : ViewModel() {
 
                     SettingsRepository.KEY_FACE_UNLOCK_MAX_BRIGHTNESS ->
                         faceUnlockMaxBrightness.intValue = settingsRepository.getFaceUnlockMaxBrightness()
+
+                    SettingsRepository.KEY_FACE_UNLOCK_PILL_POSITION ->
+                        faceUnlockPillPosition.intValue = settingsRepository.getFaceUnlockPillPosition()
 
                     SettingsRepository.KEY_FACE_UNLOCK_AMBIENT_THRESHOLD ->
                         faceUnlockAmbientThreshold.floatValue = settingsRepository.getFaceUnlockAmbientThreshold()
@@ -1646,7 +1722,7 @@ class MainViewModel : ViewModel() {
                     }
 
                     SettingsRepository.KEY_EDGE_LIGHTING_SWEEP_SELECTED_SHAPES -> {
-                        edgeLightingSweepSelectedShapes.value =
+                        lighting.sweepSelectedShapes.value =
                             settingsRepository.getEdgeLightingSweepSelectedShapes()
                     }
 
@@ -1857,8 +1933,17 @@ class MainViewModel : ViewModel() {
                     it.packageName,
                 )
             }
-        settingsRepository.saveShutUpConfigs(newConfigs)
+        val tileConfig = currentConfigs[com.sameerasw.essentials.domain.model.ShutUpAppConfig.TILE_PACKAGE]
+        settingsRepository.saveShutUpConfigs(listOfNotNull(tileConfig) + newConfigs)
         loadShutUpConfigs()
+    }
+
+    fun ensureShutUpTileConfig() {
+        val tilePackage = com.sameerasw.essentials.domain.model.ShutUpAppConfig.TILE_PACKAGE
+        if (settingsRepository.loadShutUpConfigs().none { it.packageName == tilePackage }) {
+            settingsRepository.updateShutUpConfig(com.sameerasw.essentials.domain.model.ShutUpAppConfig(tilePackage))
+            loadShutUpConfigs()
+        }
     }
 
     fun createShutUpShortcut(
@@ -1909,236 +1994,11 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    /**
-     * Executes the check operation.
-     *
-     * @param context [Context] Target context.
-     */
-    fun check(context: Context) {
-        appContext = context.applicationContext
-        settingsRepository = SettingsRepository(context)
-        updateRepository = UpdateRepository()
-        gitHubUser.value = settingsRepository.getGitHubUser()
+    private var settingsObserversRegistered = false
 
-        // Sync with system per-app language settings
-        val currentLocales = AppCompatDelegate.getApplicationLocales()
-        if (!currentLocales.isEmpty) {
-            val locale = currentLocales.get(0)
-            val langTag = locale?.toLanguageTag() ?: "en"
-            appLanguage.value =
-                when {
-                    langTag.startsWith("pt-BR") -> "pt-BR"
-                    langTag.startsWith("pt-PT") -> "pt-PT"
-                    langTag.startsWith("pt") -> "pt-BR" // Fallback to Brazilian Portuguese as primary translated option
-                    else -> locale?.language ?: "en"
-                }
-        } else {
-            appLanguage.value = "en"
-        }
-
-        isAccessibilityEnabled.value = PermissionUtils.isAccessibilityServiceEnabled(context)
-        isWriteSecureSettingsEnabled.value = PermissionUtils.canWriteSecureSettings(context)
-        isBubblePermissionGranted.value = PermissionUtils.hasBubblePermission(context)
-        isSensitiveNotificationsGranted.value = PermissionGrantUtil.hasSensitiveNotifications(context)
-        isLocalNetworkGranted.value = PermissionUtils.hasLocalNetworkPermission(context)
-        isShizukuAvailable.value = ShizukuUtils.isShizukuAvailable()
-        isShizukuPermissionGranted.value = ShizukuUtils.hasPermission()
-        if (cachedIsUpdateAvailable) {
-            isUpdateAvailable.value = true
-            updateInfo.value = cachedUpdateInfo
-        }
-        isAutoAccessibilityEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_AUTO_ACCESSIBILITY_ENABLED)
-        isHideGestureBarEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_HIDE_GESTURE_BAR_ENABLED, false)
-        isCircleToSearchGestureEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_ENABLED,
-                false,
-            )
-        circleToSearchGestureHeight.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_HEIGHT, 48f)
-        circleToSearchGestureWidth.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_WIDTH, 240f)
-        isCircleToSearchPreviewEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_CIRCLE_TO_SEARCH_PREVIEW_ENABLED,
-                false,
-            )
-        isHideGestureBarOnLauncherEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_HIDE_GESTURE_BAR_ON_LAUNCHER_ENABLED,
-                false,
-            )
-        notificationLightingSystemMode.intValue =
-            settingsRepository.getNotificationLightingSystemMode()
-
-        isShutUpAttemptShizukuRestart.value =
-            settingsRepository.isShutUpAttemptShizukuRestartEnabled()
-        shutUpRestoreDelay.intValue =
-            settingsRepository.getShutUpRestoreDelay()
-        shutUpKeyboard.value = settingsRepository.getShutUpKeyboard()
-        shutUpRestoreMode.value =
-            settingsRepository.getShutUpRestoreMode()
-        shizukuAuthToken.value =
-            settingsRepository.getShizukuAuthToken()
-        edgeLightingSweepSelectedShapes.value =
-            settingsRepository.getEdgeLightingSweepSelectedShapes()
-        isDisableRotationSuggestionEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_DISABLE_ROTATION_SUGGESTION, false)
-        isAllowOverlaysInSettingsEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_ALLOW_OVERLAYS_IN_SETTINGS, false)
-        networkDownloadRateLimit.intValue =
-            settingsRepository.getInt(SettingsRepository.KEY_NETWORK_DOWNLOAD_RATE_LIMIT, -1)
-        isMobileDataAlwaysOnEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_MOBILE_DATA_ALWAYS_ON, false)
-        isWirelessDisplayCertificationEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_WIRELESS_DISPLAY_CERTIFICATION,
-                false,
-            )
-        isTransparentNavigationBarEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_TRANSPARENT_NAVIGATION_BAR, false)
-        isSplitScreenGestureEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_SPLIT_SCREEN_GESTURE, false)
-        isPreferGpuComposingEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_PREFER_GPU_COMPOSING, false)
-        isPixelSearchbarEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_PIXEL_SEARCHBAR, false)
-        pixelSearchbarType.value =
-            settingsRepository.getPixelSearchbarType()
-        pixelSearchbarDateFormat.value =
-            settingsRepository.getPixelSearchbarDateFormat()
-        pixelSearchbarBackgroundPill.value =
-            settingsRepository.getPixelSearchbarBackgroundPill()
-        pixelSearchbarWidgetId.intValue =
-            settingsRepository.getPixelSearchbarWidgetId()
-        pixelSearchbarWidgetProvider.value =
-            settingsRepository.getPixelSearchbarWidgetProvider()
-        pixelSearchbarScrapedLine1.value =
-            settingsRepository.getPixelSearchbarScrapedLine1()
-        pixelSearchbarScrapedLine2.value =
-            settingsRepository.getPixelSearchbarScrapedLine2()
-        pixelSearchbarWidgetPaddingH.intValue =
-            settingsRepository.getPixelSearchbarWidgetPaddingH()
-        pixelSearchbarWidgetPaddingV.intValue =
-            settingsRepository.getPixelSearchbarWidgetPaddingV()
-        pixelSearchbarTapActionEnabled.value =
-            settingsRepository.getPixelSearchbarTapActionEnabled()
-        pixelSearchbarMusicTitle.value =
-            settingsRepository.getPixelSearchbarMusicTitle()
-        pixelSearchbarMusicArtist.value =
-            settingsRepository.getPixelSearchbarMusicArtist()
-        pixelSearchbarMusicPackage.value =
-            settingsRepository.getPixelSearchbarMusicPackage()
-        lockScreenClockId.value = readCurrentLockScreenClockId(context)
-        lockScreenClockWeight.intValue = settingsRepository.getLockScreenClockWeight()
-        lockScreenClockWidth.intValue = settingsRepository.getLockScreenClockWidth()
-        lockScreenClockGrade.intValue = settingsRepository.getLockScreenClockGrade()
-        lockScreenClockRoundness.intValue = settingsRepository.getLockScreenClockRoundness()
-        lockScreenClockColorTone.intValue = settingsRepository.getLockScreenClockColorTone()
-        lockScreenClockSelectedColorId.value =
-            settingsRepository.getLockScreenClockSelectedColorId()
-        lockScreenClockSeedColor.intValue = settingsRepository.getLockScreenClockSeedColor()
-        loadShutUpConfigs()
-        recentSearches.value = settingsRepository.getRecentSearches()
-        loadCachedWallpaper()
-        isDailyWallpaperAutoUpdateEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE, false)
-        if (isDailyWallpaperAutoUpdateEnabled.value) {
-            schedulePeriodicWallpaperCheck(context)
-        }
-        schedulePeriodicAppUpdateCheck(context)
-        dailyWallpaperAutoUpdateTime.value =
-            settingsRepository.getString(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE_TIME)
-        isDailyWallpaperShowLastTime.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_DAILY_WALLPAPER_SHOW_LAST_TIME)
-
-        if (isHideGestureBarEnabled.value) {
-            applyHideGestureBar(context, true)
-        }
-
-        updateAppDetectionService(context)
-
-        if (isAutoAccessibilityEnabled.value && !isAccessibilityEnabled.value) {
-            val serviceName =
-                "${context.packageName}/${ScreenOffAccessibilityService::class.java.name}"
-            var success = false
-
-            if (isWriteSecureSettingsEnabled.value) {
-                try {
-                    val enabledServices =
-                        Settings.Secure.getString(
-                            context.contentResolver,
-                            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                        ) ?: ""
-                    val newServices =
-                        if (enabledServices.isEmpty()) {
-                            serviceName
-                        } else if (!enabledServices.contains(
-                                serviceName,
-                            )
-                        ) {
-                            "$enabledServices:$serviceName"
-                        } else {
-                            enabledServices
-                        }
-                    Settings.Secure.putString(
-                        context.contentResolver,
-                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                        newServices,
-                    )
-                    Settings.Secure.putString(
-                        context.contentResolver,
-                        Settings.Secure.ACCESSIBILITY_ENABLED,
-                        "1",
-                    )
-                    success = true
-                } catch (e: Exception) {
-                    success = false
-                }
-            }
-
-            if (success) {
-                isAccessibilityEnabled.value =
-                    PermissionUtils.isAccessibilityServiceEnabled(context)
-                if (isAccessibilityEnabled.value) {
-                    Toast
-                        .makeText(
-                            context,
-                            context.getString(R.string.accessibility_auto_granted),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                }
-            }
-        }
-
-        isReadPhoneStateEnabled.value = PermissionUtils.hasReadPhoneStatePermission(context)
-        isPostNotificationsEnabled.value = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        isNotificationListenerEnabled.value =
-            PermissionUtils.hasNotificationListenerPermission(context)
-        isOverlayPermissionGranted.value = PermissionUtils.canDrawOverlays(context)
-        isNotificationLightingAccessibilityEnabled.value =
-            PermissionUtils.isNotificationLightingAccessibilityServiceEnabled(context)
-        isDefaultBrowserSet.value = PermissionUtils.isDefaultBrowser(context)
-        isLocationPermissionGranted.value = PermissionUtils.hasLocationPermission(context)
-        isBackgroundLocationPermissionGranted.value =
-            PermissionUtils.hasBackgroundLocationPermission(context)
-        isFullScreenIntentPermissionGranted.value = PermissionUtils.canUseFullScreenIntent(context)
-        isKeyboardEnabled.value = PermissionUtils.isKeyboardEnabled(context)
-        isKeyboardSelected.value = PermissionUtils.isKeyboardSelected(context)
-        isWriteSettingsEnabled.value = PermissionUtils.canWriteSystemSettings(context)
-        isNotificationPolicyAccessGranted.value =
-            PermissionUtils.hasNotificationPolicyAccess(context)
-        isCalendarPermissionGranted.value = PermissionUtils.hasReadCalendarPermission(context)
-        isUsageStatsPermissionGranted.value = PermissionUtils.hasUsageStatsPermission(context)
-
-        isBluetoothPermissionGranted.value = PermissionUtils.hasBluetoothPermission(context)
-        isStoragePermissionGranted.value = PermissionUtils.hasStoragePermission(context)
-
+    private fun registerSettingsObservers(context: Context) {
+        if (settingsObserversRegistered) return
+        settingsObserversRegistered = true
         context.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.FONT_SCALE),
             false,
@@ -2250,6 +2110,242 @@ class MainViewModel : ViewModel() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    /**
+     * Executes the check operation.
+     *
+     * @param context [Context] Target context.
+     */
+    fun check(context: Context) {
+        appContext = context.applicationContext
+        settingsRepository = SettingsRepository(context)
+        updateRepository = UpdateRepository()
+        gitHubUser.value = settingsRepository.getGitHubUser()
+
+        // Sync with system per-app language settings
+        val currentLocales = AppCompatDelegate.getApplicationLocales()
+        if (!currentLocales.isEmpty) {
+            val locale = currentLocales.get(0)
+            val langTag = locale?.toLanguageTag() ?: "en"
+            appLanguage.value =
+                when {
+                    langTag.startsWith("pt-BR") -> "pt-BR"
+                    langTag.startsWith("pt-PT") -> "pt-PT"
+                    langTag.startsWith("pt") -> "pt-BR" // Fallback to Brazilian Portuguese as primary translated option
+                    else -> locale?.language ?: "en"
+                }
+        } else {
+            appLanguage.value = "en"
+        }
+
+        isAccessibilityEnabled.value = PermissionUtils.isAccessibilityServiceEnabled(context)
+        isWriteSecureSettingsEnabled.value = PermissionUtils.canWriteSecureSettings(context)
+        isBubblePermissionGranted.value = PermissionUtils.hasBubblePermission(context)
+        isSensitiveNotificationsGranted.value = PermissionGrantUtil.hasSensitiveNotifications(context)
+        isLocalNetworkGranted.value = PermissionUtils.hasLocalNetworkPermission(context)
+        isShizukuAvailable.value = ShizukuUtils.isShizukuAvailable()
+        isShizukuPermissionGranted.value = ShizukuUtils.hasPermission()
+        if (cachedIsUpdateAvailable) {
+            isUpdateAvailable.value = true
+            updateInfo.value = cachedUpdateInfo
+        }
+        isAutoAccessibilityEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_AUTO_ACCESSIBILITY_ENABLED)
+        isHideGestureBarEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_HIDE_GESTURE_BAR_ENABLED, false)
+        isCircleToSearchGestureEnabled.value =
+            settingsRepository.getBoolean(
+                SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_ENABLED,
+                false,
+            )
+        circleToSearchGestureHeight.floatValue =
+            settingsRepository.getFloat(SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_HEIGHT, 48f)
+        circleToSearchGestureWidth.floatValue =
+            settingsRepository.getFloat(SettingsRepository.KEY_CIRCLE_TO_SEARCH_GESTURE_WIDTH, 240f)
+        isCircleToSearchPreviewEnabled.value =
+            settingsRepository.getBoolean(
+                SettingsRepository.KEY_CIRCLE_TO_SEARCH_PREVIEW_ENABLED,
+                false,
+            )
+        isHideGestureBarOnLauncherEnabled.value =
+            settingsRepository.getBoolean(
+                SettingsRepository.KEY_HIDE_GESTURE_BAR_ON_LAUNCHER_ENABLED,
+                false,
+            )
+
+        isShutUpAttemptShizukuRestart.value =
+            settingsRepository.isShutUpAttemptShizukuRestartEnabled()
+        shutUpRestoreDelay.intValue =
+            settingsRepository.getShutUpRestoreDelay()
+        shutUpKeyboard.value = settingsRepository.getShutUpKeyboard()
+        shutUpRestoreMode.value =
+            settingsRepository.getShutUpRestoreMode()
+        shizukuAuthToken.value =
+            settingsRepository.getShizukuAuthToken()
+        isDisableRotationSuggestionEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_DISABLE_ROTATION_SUGGESTION, false)
+        isAllowOverlaysInSettingsEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_ALLOW_OVERLAYS_IN_SETTINGS, false)
+        networkDownloadRateLimit.intValue =
+            settingsRepository.getInt(SettingsRepository.KEY_NETWORK_DOWNLOAD_RATE_LIMIT, -1)
+        isMobileDataAlwaysOnEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_MOBILE_DATA_ALWAYS_ON, false)
+        isWirelessDisplayCertificationEnabled.value =
+            settingsRepository.getBoolean(
+                SettingsRepository.KEY_WIRELESS_DISPLAY_CERTIFICATION,
+                false,
+            )
+        isStayOnWeakWifiEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_STAY_ON_WEAK_WIFI, false)
+        isTransparentNavigationBarEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_TRANSPARENT_NAVIGATION_BAR, false)
+        isSplitScreenGestureEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_SPLIT_SCREEN_GESTURE, false)
+        isPreferGpuComposingEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_PREFER_GPU_COMPOSING, false)
+        isPixelSearchbarEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_PIXEL_SEARCHBAR, false)
+        pixelSearchbarType.value =
+            settingsRepository.getPixelSearchbarType()
+        pixelSearchbarDateFormat.value =
+            settingsRepository.getPixelSearchbarDateFormat()
+        pixelSearchbarBackgroundPill.value =
+            settingsRepository.getPixelSearchbarBackgroundPill()
+        pixelSearchbarWidgetId.intValue =
+            settingsRepository.getPixelSearchbarWidgetId()
+        pixelSearchbarWidgetProvider.value =
+            settingsRepository.getPixelSearchbarWidgetProvider()
+        pixelSearchbarScrapedLine1.value =
+            settingsRepository.getPixelSearchbarScrapedLine1()
+        pixelSearchbarScrapedLine2.value =
+            settingsRepository.getPixelSearchbarScrapedLine2()
+        pixelSearchbarWidgetPaddingH.intValue =
+            settingsRepository.getPixelSearchbarWidgetPaddingH()
+        pixelSearchbarWidgetPaddingV.intValue =
+            settingsRepository.getPixelSearchbarWidgetPaddingV()
+        pixelSearchbarTapActionEnabled.value =
+            settingsRepository.getPixelSearchbarTapActionEnabled()
+        pixelSearchbarMusicTitle.value =
+            settingsRepository.getPixelSearchbarMusicTitle()
+        pixelSearchbarMusicArtist.value =
+            settingsRepository.getPixelSearchbarMusicArtist()
+        pixelSearchbarMusicPackage.value =
+            settingsRepository.getPixelSearchbarMusicPackage()
+        lockScreenClockId.value = readCurrentLockScreenClockId(context)
+        lockScreenClockWeight.intValue = settingsRepository.getLockScreenClockWeight()
+        lockScreenClockWidth.intValue = settingsRepository.getLockScreenClockWidth()
+        lockScreenClockGrade.intValue = settingsRepository.getLockScreenClockGrade()
+        lockScreenClockRoundness.intValue = settingsRepository.getLockScreenClockRoundness()
+        lockScreenClockColorTone.intValue = settingsRepository.getLockScreenClockColorTone()
+        lockScreenClockSelectedColorId.value =
+            settingsRepository.getLockScreenClockSelectedColorId()
+        lockScreenClockSeedColor.intValue = settingsRepository.getLockScreenClockSeedColor()
+        loadShutUpConfigs()
+        loadTextSnippets()
+        recentSearches.value = settingsRepository.getRecentSearches()
+        loadCachedWallpaper()
+        isDailyWallpaperAutoUpdateEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE, false)
+        if (isDailyWallpaperAutoUpdateEnabled.value) {
+            schedulePeriodicWallpaperCheck(context)
+        } else if (DailyWallpaperWorker.isDailyLiveSourceActive(context, settingsRepository)) {
+            DailyWallpaperWorker.ensurePeriodic(context)
+        }
+        schedulePeriodicAppUpdateCheck(context)
+        dailyWallpaperAutoUpdateTime.value =
+            settingsRepository.getString(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE_TIME)
+        isDailyWallpaperShowLastTime.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_DAILY_WALLPAPER_SHOW_LAST_TIME)
+
+        if (isHideGestureBarEnabled.value) {
+            applyHideGestureBar(context, true)
+        }
+
+        updateAppDetectionService(context)
+
+        if (isAutoAccessibilityEnabled.value && !isAccessibilityEnabled.value) {
+            val serviceName =
+                "${context.packageName}/${ScreenOffAccessibilityService::class.java.name}"
+            var success = false
+
+            if (isWriteSecureSettingsEnabled.value) {
+                try {
+                    val enabledServices =
+                        Settings.Secure.getString(
+                            context.contentResolver,
+                            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                        ) ?: ""
+                    val newServices =
+                        if (enabledServices.isEmpty()) {
+                            serviceName
+                        } else if (!enabledServices.contains(
+                                serviceName,
+                            )
+                        ) {
+                            "$enabledServices:$serviceName"
+                        } else {
+                            enabledServices
+                        }
+                    Settings.Secure.putString(
+                        context.contentResolver,
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                        newServices,
+                    )
+                    Settings.Secure.putString(
+                        context.contentResolver,
+                        Settings.Secure.ACCESSIBILITY_ENABLED,
+                        "1",
+                    )
+                    success = true
+                } catch (e: Exception) {
+                    success = false
+                }
+            }
+
+            if (success) {
+                isAccessibilityEnabled.value =
+                    PermissionUtils.isAccessibilityServiceEnabled(context)
+                if (isAccessibilityEnabled.value) {
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(R.string.accessibility_auto_granted),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                }
+            }
+        }
+
+        isReadPhoneStateEnabled.value = PermissionUtils.hasReadPhoneStatePermission(context)
+        isPostNotificationsEnabled.value = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        isNotificationListenerEnabled.value =
+            PermissionUtils.hasNotificationListenerPermission(context)
+        isOverlayPermissionGranted.value = PermissionUtils.canDrawOverlays(context)
+        isNotificationLightingAccessibilityEnabled.value =
+            PermissionUtils.isNotificationLightingAccessibilityServiceEnabled(context)
+        isDefaultBrowserSet.value = PermissionUtils.isDefaultBrowser(context)
+        isLocationPermissionGranted.value = PermissionUtils.hasLocationPermission(context)
+        isBackgroundLocationPermissionGranted.value =
+            PermissionUtils.hasBackgroundLocationPermission(context)
+        isFullScreenIntentPermissionGranted.value = PermissionUtils.canUseFullScreenIntent(context)
+        isKeyboardEnabled.value = PermissionUtils.isKeyboardEnabled(context)
+        isKeyboardSelected.value = PermissionUtils.isKeyboardSelected(context)
+        isWriteSettingsEnabled.value = PermissionUtils.canWriteSystemSettings(context)
+        isNotificationPolicyAccessGranted.value =
+            PermissionUtils.hasNotificationPolicyAccess(context)
+        val calendarGranted = PermissionUtils.hasReadCalendarPermission(context)
+        if (calendarGranted != isCalendarPermissionGranted.value) CalendarRepository.onPermissionChanged(context)
+        isCalendarPermissionGranted.value = calendarGranted
+        isUsageStatsPermissionGranted.value = PermissionUtils.hasUsageStatsPermission(context)
+
+        isBluetoothPermissionGranted.value = PermissionUtils.hasBluetoothPermission(context)
+        isStoragePermissionGranted.value = PermissionUtils.hasManageExternalStoragePermission(context)
+
+        registerSettingsObservers(context)
 
         loadBatterySaverConstants(context)
         syncAudioSafeVolumeState(context)
@@ -2335,8 +2431,6 @@ class MainViewModel : ViewModel() {
         skipPersistentNotifications.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_EDGE_LIGHTING_SKIP_PERSISTENT)
 
-        notificationLightingStyle.value = settingsRepository.getNotificationLightingStyle()
-        notificationLightingColorMode.value = settingsRepository.getNotificationLightingColorMode()
         isUseUsageAccess.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_USE_USAGE_ACCESS)
         isHiddenDebuggingSupport.value =
@@ -2350,19 +2444,6 @@ class MainViewModel : ViewModel() {
             isOnboardingCompleted.value &&
             lastShownCounter < com.sameerasw.essentials.BuildConfig.WHATS_NEW_COUNTER
 
-        notificationLightingCustomColor.intValue =
-            settingsRepository.getInt(
-                SettingsRepository.KEY_EDGE_LIGHTING_CUSTOM_COLOR,
-                0xFF6200EE.toInt(),
-            )
-        notificationLightingPulseCount.value =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_PULSE_COUNT, 1f)
-        notificationLightingPulseDuration.value =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_PULSE_DURATION, 3000f)
-        notificationLightingIndicatorX.value =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_X, 50f)
-        notificationLightingIndicatorY.value =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_Y, 2f)
         isAodEnabled.value = settingsRepository.isAodEnabled()
 
         refreshPrivilegedMode()
@@ -2376,29 +2457,23 @@ class MainViewModel : ViewModel() {
             isRootPermissionGranted.value = false
         }
 
-        notificationLightingIndicatorScale.value =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_SCALE, 1.0f)
-        notificationLightingGlowSides.value = settingsRepository.getNotificationLightingGlowSides()
-        notificationLightingSweepPosition.value =
-            settingsRepository.getNotificationLightingSweepPosition()
-        notificationLightingSweepThickness.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_EDGE_LIGHTING_SWEEP_THICKNESS, 8f)
-        notificationLightingSweepRandomShapes.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_EDGE_LIGHTING_SWEEP_RANDOM_SHAPES,
-                true,
-            )
+        lighting.load()
         ripple.load()
         dash.load()
 
         MapsState.isEnabled = isMapsPowerSavingEnabled.value
         hapticFeedbackType.value = settingsRepository.getHapticFeedbackType()
+        toolbarTabs.value = settingsRepository.getToolbarTabs()
+        isToolbarShowLabels.value = settingsRepository.getToolbarShowLabels()
+        userDisplayName.value = settingsRepository.getUserDisplayName()
         defaultTab.value = settingsRepository.getDIYTab()
+        ensureDefaultTabVisible()
         selectedAppIcon.value = settingsRepository.getAppIcon()
         isSwipeTabsEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_SWIPE_TABS, true)
         isOnlineHelpMediaEnabled.value =
             settingsRepository.isOnlineHelpMediaEnabled()
+        isSeasonalEffectsEnabled.value = settingsRepository.isSeasonalEffectsEnabled()
         isShakeForHelpEnabled.value = settingsRepository.isShakeForHelpEnabled()
         sentryReportMode.value =
             settingsRepository.getString(SettingsRepository.KEY_SENTRY_REPORT_MODE, "auto")
@@ -2439,6 +2514,8 @@ class MainViewModel : ViewModel() {
 
         RemapSlot.ALL.forEach { slot ->
             remapActions[slot] = settingsRepository.getRemapActions(slot.prefKey)
+            remapIdleActions[slot] = settingsRepository.getRemapActions(slot.idlePrefKey)
+            remapIdleEnabled[slot] = settingsRepository.getBoolean(slot.idleEnabledPrefKey, false)
             if (slot.choicePrefKey != null) {
                 powerChoices[slot] = settingsRepository.getPowerChoice(slot)
             }
@@ -2462,6 +2539,7 @@ class MainViewModel : ViewModel() {
         isAppVolumeEnabled.value = settingsRepository.isAppVolumeEnabled()
         isAppVolumeOverlayEnabled.value = settingsRepository.isAppVolumeOverlayEnabled()
         appVolumeLevels.value = settingsRepository.getAppVolumeLevels()
+        appVolumeFocusIgnored.value = settingsRepository.getAppVolumeFocusIgnored()
         LockscreenShortcutSide.entries.forEach { side ->
             lockscreenShortcutActions[side] = settingsRepository.getRemapActions(side.prefKey)
         }
@@ -2498,6 +2576,11 @@ class MainViewModel : ViewModel() {
         duoCameraOffsetY.floatValue = settingsRepository.getDuoCameraOffsetY()
         duoCameraSize.floatValue = settingsRepository.getDuoCameraSize()
         duoArcThickness.floatValue = settingsRepository.getDuoArcThickness()
+        isDuoOutline.value = settingsRepository.isDuoOutlineEnabled()
+        isDuoShadow.value = settingsRepository.isDuoShadowEnabled()
+        duoOutlineThickness.floatValue = settingsRepository.getDuoOutlineThickness()
+        duoOutlineOpacity.floatValue = settingsRepository.getDuoOutlineOpacity()
+        duoOutlineColorMode.intValue = settingsRepository.getDuoOutlineColorMode()
         duoDotSize.floatValue = settingsRepository.getDuoDotSize()
         duoRingRadius.floatValue = settingsRepository.getDuoRingRadius()
         duoTimeTextScale.floatValue = settingsRepository.getDuoTimeTextScale()
@@ -2505,6 +2588,7 @@ class MainViewModel : ViewModel() {
         isDuoShowBatteryPercentage.value = settingsRepository.isDuoShowBatteryPercentageEnabled()
         isDuoBatteryPercentageOnlyColored.value = settingsRepository.isDuoBatteryPercentageOnlyColoredEnabled()
         isDuoBatteryChargingColorEnabled.value = settingsRepository.isDuoBatteryChargingColorEnabled()
+        isDuoBatteryChargingAnimationLoop.value = settingsRepository.isDuoBatteryChargingAnimationLoopEnabled()
         duoBatteryChargingColor.value = settingsRepository.getDuoBatteryChargingColor()
         isDuoBatteryPowerSaveColorEnabled.value = settingsRepository.isDuoBatteryPowerSaveColorEnabled()
         duoBatteryPowerSaveColor.value = settingsRepository.getDuoBatteryPowerSaveColor()
@@ -2519,6 +2603,7 @@ class MainViewModel : ViewModel() {
         isDuoShowNetworks.value = settingsRepository.isDuoShowNetworksEnabled()
         isDuoDifferentiateWifi.value = settingsRepository.isDuoDifferentiateWifiEnabled()
         isDuoShowTime.value = settingsRepository.isDuoShowTimeEnabled()
+        isDuoHideTimeOnLauncher.value = settingsRepository.isDuoHideTimeOnLauncherEnabled()
         isDuoShowMedia.value = settingsRepository.isDuoShowMediaEnabled()
         isDuoRotateAlbumArt.value = settingsRepository.isDuoRotateAlbumArtEnabled()
         isDuoShowProgress.value = settingsRepository.isDuoShowProgressEnabled()
@@ -2527,6 +2612,8 @@ class MainViewModel : ViewModel() {
         isDuoHideWhenScreenOffOnlyIdle.value = settingsRepository.isDuoHideWhenScreenOffOnlyIdleEnabled()
         isDuoHideWhenLocked.value = settingsRepository.isDuoHideWhenLockedEnabled()
         isDuoUseMaterialYou.value = settingsRepository.isDuoUseMaterialYouEnabled()
+        isDuoMatchIslandColors.value = settingsRepository.isDuoMatchIslandColorsEnabled()
+        isDuoAdaptiveContrast.value = settingsRepository.isDuoAdaptiveContrastEnabled()
         duoCustomColor.value = settingsRepository.getDuoCustomColor()
         duoTapAction.value = settingsRepository.getDuoTapAction()
         duoDoubleTapAction.value = settingsRepository.getDuoDoubleTapAction()
@@ -2541,7 +2628,9 @@ class MainViewModel : ViewModel() {
         islandCameraOffsetY.floatValue = settingsRepository.getIslandCameraOffsetY()
         islandCameraSize.floatValue = settingsRepository.getIslandCameraSize()
         islandMaxWidth.floatValue = settingsRepository.getIslandMaxWidth()
+        islandPeekWidth.floatValue = settingsRepository.getIslandPeekWidth()
         islandCutoutGap.floatValue = settingsRepository.getIslandCutoutGap()
+        isIslandCameraGapEnabled.value = settingsRepository.isIslandCameraGapEnabled()
         islandPaddingAround.floatValue = settingsRepository.getIslandPaddingAround()
         islandExpandedWidth.floatValue = settingsRepository.getIslandExpandedWidth()
         islandExpandedRoundness.floatValue = settingsRepository.getIslandExpandedRoundness()
@@ -2554,7 +2643,11 @@ class MainViewModel : ViewModel() {
         isIslandKeepInFullscreen.value = settingsRepository.isIslandKeepInFullscreenEnabled()
         isIslandDisableInteractionsInFullscreen.value = settingsRepository.isIslandDisableInteractionsInFullscreenEnabled()
         isIslandBondEdge.value = settingsRepository.isIslandBondEdgeEnabled()
+        islandBondScale.floatValue = settingsRepository.getIslandBondScale()
+        isIslandAlwaysBond.value = settingsRepository.isIslandAlwaysBondEnabled()
+        isIslandBondKeepGap.value = settingsRepository.isIslandBondKeepGapEnabled()
         isIslandBalanceCompact.value = settingsRepository.isIslandBalanceCompactEnabled()
+        isIslandPersistentOrder.value = settingsRepository.isIslandPersistentOrderEnabled()
         isIslandNeuralExpressive.value = settingsRepository.isIslandNeuralExpressiveEnabled()
         isIslandNeuralExpressiveAlways.value = settingsRepository.isIslandNeuralExpressiveAlwaysEnabled()
         isIslandTransparency.value = settingsRepository.isIslandTransparencyEnabled()
@@ -2568,11 +2661,19 @@ class MainViewModel : ViewModel() {
         isIslandSecondaryBubble.value = settingsRepository.isIslandSecondaryBubbleEnabled()
         islandMaxItems.value = settingsRepository.getIslandMaxItems()
         isIslandAlwaysGestures.value = settingsRepository.isIslandAlwaysGesturesEnabled()
+        isIslandAlwaysGesturesPortraitOnly.value = settingsRepository.isIslandAlwaysGesturesPortraitOnlyEnabled()
+        isIslandDismissible.value = settingsRepository.isIslandDismissibleEnabled()
+        isIslandSwipeSwitchBubbles.value = settingsRepository.isIslandSwipeSwitchBubblesEnabled()
+        isIslandExpandedBubbles.value = settingsRepository.isIslandLiveUpdatesExpandedEnabled()
+        isIslandNotifKeepProgress.value = settingsRepository.isIslandNotifKeepProgressEnabled()
         islandLandscapeTopSpacing.floatValue = settingsRepository.getIslandLandscapeTopSpacing()
         isIslandDismissOnOutside.value = settingsRepository.isIslandDismissOnOutsideEnabled()
+        isIslandBriefAppSearch.value = settingsRepository.isIslandBriefAppSearchEnabled()
+        isIslandGestureHints.value = settingsRepository.isIslandGestureHintsEnabled()
         isIslandHideLiveUpdates.value = settingsRepository.isIslandHideLiveUpdatesEnabled()
         isIslandHideStatusBarInsets.value = settingsRepository.isIslandHideStatusBarInsetsEnabled()
         islandExpandedScale.floatValue = settingsRepository.getIslandExpandedScale()
+        islandCarouselScale.floatValue = settingsRepository.getIslandCarouselScale()
         islandCameraPosition.value = settingsRepository.getIslandCameraPosition()
         isIslandShowCalls.value = settingsRepository.isIslandShowCallsEnabled()
         isIslandShowTimers.value = settingsRepository.isIslandShowTimersEnabled()
@@ -2586,8 +2687,10 @@ class MainViewModel : ViewModel() {
         islandAlarmWindowHours.intValue = settingsRepository.getIslandAlarmWindowHours()
         isIslandShowTravel.value = settingsRepository.isIslandShowTravelEnabled()
         isDuoIslandCombined.value = settingsRepository.isDuoIslandCombinedSetting()
+        duoIslandCombinedMode.value = settingsRepository.getDuoIslandCombinedMode()
         isDuoTapForBrief.value = settingsRepository.isDuoTapForBriefEnabled()
         isDuoHideOnShade.value = settingsRepository.isDuoHideOnShadeEnabled()
+        isDuoShowWhenIslandDismissed.value = settingsRepository.isDuoShowWhenIslandDismissedEnabled()
         isDuoKeepInFullscreen.value = settingsRepository.isDuoKeepInFullscreenEnabled()
         isDuoDisableInteractionsInFullscreen.value = settingsRepository.isDuoDisableInteractionsInFullscreenEnabled()
         isIslandShowCaffeinate.value = settingsRepository.isIslandShowCaffeinateEnabled()
@@ -2595,10 +2698,17 @@ class MainViewModel : ViewModel() {
         islandNavigationOnNew.value = settingsRepository.getIslandNavigationOnNew()
         islandNavigationExpandDistance.intValue = settingsRepository.getIslandNavigationExpandDistance()
         isIslandNavigationPeekAfterExpand.value = settingsRepository.isIslandNavigationPeekAfterExpandEnabled()
+        isIslandNavigationHideWhileDriving.value = settingsRepository.isIslandNavigationHideWhileDrivingEnabled()
+        isIslandNavigationHideInApp.value = settingsRepository.isIslandNavigationHideInAppEnabled()
         isIslandShowHotspot.value = settingsRepository.isIslandShowHotspotEnabled()
+        isIslandShowDeviceState.value = settingsRepository.isIslandShowDeviceStateEnabled()
+        isIslandShowStarlink.value = settingsRepository.isIslandShowStarlinkEnabled()
         isIslandShowDevices.value = settingsRepository.isIslandShowDevicesEnabled()
         isIslandBriefEnabled.value = settingsRepository.isIslandBriefEnabled()
+        isLiveUpdatesEnabled.value = settingsRepository.isLiveUpdatesEnabled()
+        isMediaChipEnabled.value = settingsRepository.isMediaChipEnabled()
         isIslandBriefShowAlarm.value = settingsRepository.isIslandBriefShowAlarmEnabled()
+        islandBriefEventCount.intValue = settingsRepository.getIslandBriefEventCount()
         islandDevicesBatteryOrder.value = settingsRepository.getIslandDevicesBatteryOrder()
         islandExpandedPadding.floatValue = settingsRepository.getIslandExpandedPadding()
         islandExpandedTopPadding.floatValue = settingsRepository.getIslandExpandedTopPadding()
@@ -2618,21 +2728,26 @@ class MainViewModel : ViewModel() {
             )
         isIslandHideWhenScreenOff.value = settingsRepository.isIslandHideWhenScreenOffEnabled()
         islandTimeoutMs.longValue = settingsRepository.getIslandTimeoutMs()
+        isIslandTimeoutAfterMarquee.value = settingsRepository.isIslandTimeoutAfterMarqueeEnabled()
         isIslandLineStageEnabled.value = settingsRepository.isIslandLineStageEnabled()
+        isIslandInlinePeek.value = settingsRepository.isIslandInlinePeekEnabled()
         isIslandMediaPeekSongChange.value = settingsRepository.isIslandMediaPeekSongChangeEnabled()
         isIslandMediaKeepWhenPaused.value = settingsRepository.isIslandMediaKeepWhenPausedEnabled()
         isIslandMediaShowPrevious.value = settingsRepository.isIslandMediaShowPreviousEnabled()
         isIslandMediaUseArtColor.value = settingsRepository.isIslandMediaUseArtColorEnabled()
         isIslandMediaBubble.value = settingsRepository.isIslandMediaBubbleEnabled()
-        isIslandMediaBubbleWide.value = settingsRepository.isIslandMediaBubbleWideEnabled()
         isIslandMediaBubbleFillArt.value = settingsRepository.isIslandMediaBubbleFillArtEnabled()
+        isIslandMediaKeepExpanded.value = settingsRepository.isIslandMediaKeepExpandedEnabled()
         islandMediaPlayerStyle.value = settingsRepository.getIslandMediaPlayerStyle()
         isIslandMediaShowLike.value = settingsRepository.isIslandMediaShowLikeEnabled()
+        isIslandAttachments.value = settingsRepository.isIslandAttachmentsEnabled()
         islandNotifPeekStyle.value = settingsRepository.getIslandNotifPeekStyle()
-        isIslandNotifKeepProgress.value = settingsRepository.isIslandNotifKeepProgressEnabled()
         isIslandNotifQueue.value = settingsRepository.isIslandNotifQueueEnabled()
         islandSecondaryBubbleSide.value = settingsRepository.getIslandSecondaryBubbleSide()
+        isIslandSecondaryBubbleSplit.value = settingsRepository.isIslandSecondaryBubbleSplitEnabled()
+        islandLiveOrder.value = settingsRepository.getIslandLiveOrder()
         isIslandNotifSkipSilent.value = settingsRepository.isIslandNotifSkipSilentEnabled()
+        isIslandNotifShowTime.value = settingsRepository.isIslandNotifShowTimeEnabled()
         isIslandNotifFollowDnd.value = settingsRepository.isIslandNotifFollowDndEnabled()
         isIslandNotifFilterApps.value = settingsRepository.isIslandNotifFilterAppsEnabled()
         isIslandShowNotifications.value = settingsRepository.isIslandShowNotificationsEnabled()
@@ -2641,6 +2756,12 @@ class MainViewModel : ViewModel() {
         islandNotifHubOrder.value = settingsRepository.getIslandNotifHubOrder()
         isIslandNotifHubIncludeSilent.value = settingsRepository.isIslandNotifHubIncludeSilent()
         isIslandNotifHubGroupByApps.value = settingsRepository.isIslandNotifHubGroupByApps()
+        islandNotifDismissElasticity.floatValue = settingsRepository.getIslandNotifDismissElasticity()
+        islandNotifPreviewLines.intValue = settingsRepository.getIslandNotifPreviewLines()
+        isIslandNotifDismissalUndo.value = settingsRepository.isIslandNotifDismissalUndoEnabled()
+        isIslandNotifTapToExpand.value = settingsRepository.isIslandNotifTapToExpandEnabled()
+        isIslandNotifSummaries.value = settingsRepository.isIslandNotifSummariesEnabled()
+        isIslandNotifForceDismissOnOpen.value = settingsRepository.isIslandNotifForceDismissOnOpen()
         isIslandNotifHubPreferChatPictures.value = settingsRepository.isIslandNotifHubPreferChatPictures()
         islandNotifHubOverflow.value = settingsRepository.getIslandNotifHubOverflow()
         isIslandTapToOpenExpanded.value = settingsRepository.isIslandTapToOpenExpandedEnabled()
@@ -2650,12 +2771,23 @@ class MainViewModel : ViewModel() {
         islandOtpTimeoutMs.longValue = settingsRepository.getIslandOtpTimeoutMs()
         isIslandShowGlow.value = settingsRepository.isIslandShowGlowEnabled()
         islandGlowIntensity.floatValue = settingsRepository.getIslandGlowIntensity()
+        islandGlowSize.floatValue = settingsRepository.getIslandGlowSize()
+        isIslandGlowDynamic.value = settingsRepository.isIslandGlowDynamicEnabled()
+        islandGlowColor.value = settingsRepository.getIslandGlowColor()
         isIslandNotifThemedBubble.value = settingsRepository.isIslandNotifThemedBubbleEnabled()
         isIslandBorderOutline.value = settingsRepository.isIslandBorderOutlineEnabled()
         islandBorderOutlineColor.value = settingsRepository.getIslandBorderOutlineColor()
         isIslandBorderOutlineDynamic.value = settingsRepository.isIslandBorderOutlineDynamicEnabled()
         islandBorderOutlineThickness.floatValue = settingsRepository.getIslandBorderOutlineThickness()
         isIslandBorderOutlineHiddenWhenExpanded.value = settingsRepository.isIslandBorderOutlineHiddenWhenExpanded()
+        isIslandShadow.value = settingsRepository.isIslandShadowEnabled()
+        islandShadowBlur.floatValue = settingsRepository.getIslandShadowBlur()
+        islandShadowSpread.floatValue = settingsRepository.getIslandShadowSpread()
+        islandShadowOffsetY.floatValue = settingsRepository.getIslandShadowOffsetY()
+        islandShadowOpacity.floatValue = settingsRepository.getIslandShadowOpacity()
+        isIslandShadowDynamic.value = settingsRepository.isIslandShadowDynamicEnabled()
+        isIslandShadowInvertDark.value = settingsRepository.isIslandShadowInvertDarkEnabled()
+        islandShadowWhen.value = settingsRepository.getIslandShadowWhen()
         isIslandPulseShadow.value = settingsRepository.isIslandPulseShadowEnabled()
         islandPulseShadowBlur.floatValue = settingsRepository.getIslandPulseShadowBlur()
         islandPulseShadowSpread.floatValue = settingsRepository.getIslandPulseShadowSpread()
@@ -2673,6 +2805,7 @@ class MainViewModel : ViewModel() {
         islandDevicesBatteryStyle.value = settingsRepository.getIslandDevicesBatteryStyle()
         isIslandBatteryPercentageEnabled.value = settingsRepository.isIslandBatteryPercentageEnabled()
         isIslandBatteryPercentageConditional.value = settingsRepository.isIslandBatteryPercentageConditional()
+        isIslandBatteryStatusIcon.value = settingsRepository.isIslandBatteryStatusIconEnabled()
         isIslandBatteryIconConditional.value = settingsRepository.isIslandBatteryIconConditional()
         isIslandBatteryOnlyLow.value = settingsRepository.isIslandBatteryOnlyLowEnabled()
         isIslandDevicesBatteryOnlyLow.value = settingsRepository.isIslandDevicesBatteryOnlyLowEnabled()
@@ -2694,6 +2827,7 @@ class MainViewModel : ViewModel() {
         statusGlanceSelectedCalendarIds.value = settingsRepository.getStatusGlanceCalendarSelectedCalendars()
         isStatusGlanceShowMedia.value = settingsRepository.isStatusGlanceShowMediaEnabled()
         isStatusGlanceShowTime.value = settingsRepository.isStatusGlanceShowTimeEnabled()
+        isStatusGlanceShowSeconds.value = settingsRepository.isStatusGlanceShowSecondsEnabled()
         isStatusGlanceBackgroundPill.value = settingsRepository.isStatusGlanceBackgroundPillEnabled()
         isStatusGlanceAlbumArtColors.value = settingsRepository.isStatusGlanceAlbumArtColorsEnabled()
         isStatusGlanceHideWhenFullscreen.value = settingsRepository.isStatusGlanceHideWhenFullscreenEnabled()
@@ -2760,6 +2894,10 @@ class MainViewModel : ViewModel() {
             )
         isPitchBlackThemeEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_PITCH_BLACK_THEME_ENABLED)
+        appColorSeed.value = settingsRepository.getInt(SettingsRepository.KEY_APP_COLOR_SEED)
+        appColorStyle.value = settingsRepository.getString(SettingsRepository.KEY_APP_COLOR_STYLE)
+        useSystemFont.value = settingsRepository.getBoolean(SettingsRepository.KEY_USE_SYSTEM_FONT)
+        appColorVariant.value = settingsRepository.getString(SettingsRepository.KEY_APP_COLOR_VARIANT, "Bright") ?: "Bright"
         isLocationReachedFullScreenAlarmEnabled.value =
             settingsRepository.getLocationReachedFullScreenAlarmEnabled()
         isEnableUnsupportedFeatures.value = settingsRepository.isEnableUnsupportedFeatures()
@@ -2767,36 +2905,9 @@ class MainViewModel : ViewModel() {
         isShowLegacyFeatures.value = settingsRepository.isShowLegacyFeatures()
         isSecureSensitiveTilesEnabled.value = settingsRepository.isSecureSensitiveTilesEnabled()
 
-        keyboardHeight.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_KEYBOARD_HEIGHT, 54f)
-        keyboardBottomPadding.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_KEYBOARD_BOTTOM_PADDING, 0f)
-        keyboardRoundness.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_KEYBOARD_ROUNDNESS, 24f)
-        isKeyboardHapticsEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_HAPTICS_ENABLED, true)
-        isKeyboardFunctionsBottom.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_FUNCTIONS_BOTTOM, false)
-        keyboardFunctionsPadding.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_KEYBOARD_FUNCTIONS_PADDING, 0f)
-        keyboardHapticStrength.floatValue =
-            settingsRepository.getFloat(SettingsRepository.KEY_KEYBOARD_HAPTIC_STRENGTH, 0.5f)
-        keyboardShape.intValue = settingsRepository.getInt(SettingsRepository.KEY_KEYBOARD_SHAPE, 0)
-        isKeyboardAlwaysDark.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_ALWAYS_DARK, false)
-        isKeyboardPitchBlack.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_PITCH_BLACK, false)
-        isKeyboardClipboardEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_CLIPBOARD_ENABLED, true)
+        keyboard.load()
         isUserDictionaryEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_USER_DICTIONARY_ENABLED, false)
-        isLongPressSymbolsEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_KEYBOARD_LONG_PRESS_SYMBOLS, false)
-        isAccentedCharactersEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_KEYBOARD_ACCENTED_CHARACTERS,
-                false,
-            )
 
         isAirSyncConnectionEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_AIRSYNC_CONNECTION_ENABLED)
@@ -2857,13 +2968,7 @@ class MainViewModel : ViewModel() {
             settingsRepository.getBoolean(SettingsRepository.KEY_APP_LOCK_ENABLED)
         appLockAutoLockDelayIndex.intValue =
             settingsRepository.getInt(SettingsRepository.KEY_APP_LOCK_AUTO_LOCK_DELAY_INDEX, 0)
-        isConsciousGateEnabled.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_CONSCIOUS_GATE_ENABLED)
-        consciousGateDelaySeconds.intValue = settingsRepository.getConsciousGateDelaySeconds()
-        consciousGateReappearMinutes.intValue = settingsRepository.getConsciousGateReappearMinutes()
-        isConsciousGateFeelEverySecondEnabled.value = settingsRepository.getConsciousGateFeelEverySecond()
-        consciousGateTitle.value = settingsRepository.getConsciousGateTitle(context)
-        consciousGateMessage.value = settingsRepository.getConsciousGateMessage(context)
+        consciousGate.load(context)
         isFreezeWhenLockedEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_FREEZE_WHEN_LOCKED_ENABLED)
         isFreezeDontFreezeActiveAppsEnabled.value =
@@ -2875,6 +2980,18 @@ class MainViewModel : ViewModel() {
             settingsRepository.getBoolean(SettingsRepository.KEY_FREEZE_SHOW_IN_LAUNCHER, true)
         freezeTags.value = settingsRepository.getFreezeTags()
         freezeAppTagMap.value = settingsRepository.getFreezeAppTagMap()
+        isFreezeSaveLastSelection.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_FREEZE_SAVE_LAST_SELECTION, false)
+        freezeSort.value =
+            if (isFreezeSaveLastSelection.value) {
+                com.sameerasw.essentials.domain.model.AppSort.fromName(
+                    settingsRepository.getString(SettingsRepository.KEY_FREEZE_SORT),
+                )
+            } else {
+                com.sameerasw.essentials.domain.model.AppSort.NAME
+            }
+        freezeSelectedTagId.value =
+            if (isFreezeSaveLastSelection.value) settingsRepository.getString(SettingsRepository.KEY_FREEZE_SELECTED_TAG) else null
         isFreezeTagColorCodedEnabled.value =
             settingsRepository.getBoolean(
                 SettingsRepository.KEY_FREEZE_TAG_COLOR_CODED_ENABLED,
@@ -2916,33 +3033,7 @@ class MainViewModel : ViewModel() {
                 SettingsRepository.KEY_LIKE_SONG_AOD_OVERLAY_ENABLED,
                 false,
             )
-        isAmbientMusicGlanceEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_ENABLED,
-                false,
-            )
-        isAmbientMusicGlanceDockedModeEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_DOCKED_MODE,
-                false,
-            )
-        isAmbientMusicGlanceRandomShapesEnabled.value =
-            settingsRepository.getBoolean(
-                SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_RANDOM_SHAPES,
-                false,
-            )
-        ambientMusicGlanceAlbumArtMode.value =
-            settingsRepository.getAmbientMusicGlanceAlbumArtMode()
-        ambientMusicGlanceClockSize.intValue = settingsRepository.getAmbientMusicGlanceClockSize()
-        ambientMusicGlanceClockWeight.intValue =
-            settingsRepository.getAmbientMusicGlanceClockWeight()
-        ambientMusicGlanceClockWidth.intValue = settingsRepository.getAmbientMusicGlanceClockWidth()
-        ambientMusicGlanceClockRoundness.intValue =
-            settingsRepository.getAmbientMusicGlanceClockRoundness()
-        isAmbientMusicGlanceForceFillWhileChargingEnabled.value =
-            settingsRepository.isAmbientMusicGlanceForceFillWhileChargingEnabled()
-        isAmbientMusicGlanceRespectNotificationsEnabled.value =
-            settingsRepository.isAmbientMusicGlanceRespectNotificationsEnabled()
+        ambientGlance.load()
         isCalendarSyncEnabled.value =
             settingsRepository.getBoolean(SettingsRepository.KEY_CALENDAR_SYNC_ENABLED, false)
         isNotificationSyncEnabled.value =
@@ -2981,8 +3072,10 @@ class MainViewModel : ViewModel() {
             )
         isAodWallpaperKeepOnMedia.value =
             settingsRepository.isAodWallpaperKeepOnMediaEnabled()
-        isAodWallpaperShareLock.value =
-            settingsRepository.getBoolean(SettingsRepository.KEY_AOD_WALLPAPER_SHARE_LOCK, false)
+        isWallpaperAlbumArtLock.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_WALLPAPER_ALBUM_ART_LOCK, false)
+        isAodWallpaperUseDailyLive.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE, false)
         isAodWallpaperExtendedMedia.value =
             settingsRepository.isAodWallpaperExtendedMediaEnabled()
         isAodWallpaperExtendedAppIcon.value =
@@ -3009,6 +3102,7 @@ class MainViewModel : ViewModel() {
         screenshotsCleanedBytes.longValue = settingsRepository.getScreenshotsCleanedBytes()
         faceUnlockMaxBrightness.intValue = settingsRepository.getFaceUnlockMaxBrightness()
         faceUnlockAmbientThreshold.floatValue = settingsRepository.getFaceUnlockAmbientThreshold()
+        faceUnlockPillPosition.intValue = settingsRepository.getFaceUnlockPillPosition()
         isFaceUnlockTriggerUnlock.value = settingsRepository.isFaceUnlockTriggerUnlockEnabled()
         isFaceUnlockAutoIlluminate.value = settingsRepository.isFaceUnlockAutoIlluminateEnabled()
         isFaceUnlockLightTint.value = settingsRepository.isFaceUnlockLightTintEnabled()
@@ -3451,6 +3545,7 @@ class MainViewModel : ViewModel() {
         settingsRepository.putString(SettingsRepository.KEY_PRIVILEGED_MODE, mode.key)
         settingsRepository.putBoolean(SettingsRepository.KEY_USE_ROOT, mode == PrivilegedMode.ROOT)
         refreshPrivilegedMode()
+        com.sameerasw.essentials.utils.StatusBarManager.update(context.applicationContext)
         check(context)
     }
 
@@ -3473,34 +3568,6 @@ class MainViewModel : ViewModel() {
     ) {
         isUserDictionaryEnabled.value = enabled
         settingsRepository.setUserDictionaryEnabled(enabled)
-    }
-
-    /**
-     * Executes the set long press symbols enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setLongPressSymbolsEnabled(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isLongPressSymbolsEnabled.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_LONG_PRESS_SYMBOLS, enabled)
-    }
-
-    /**
-     * Executes the set accented characters enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setAccentedCharactersEnabled(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isAccentedCharactersEnabled.value = enabled
-        settingsRepository.setAccentedCharactersEnabled(enabled)
     }
 
     /**
@@ -3592,6 +3659,23 @@ class MainViewModel : ViewModel() {
         settingsRepository.putBoolean(SettingsRepository.KEY_PITCH_BLACK_THEME_ENABLED, enabled)
     }
 
+    fun setUseSystemFont(enabled: Boolean) {
+        useSystemFont.value = enabled
+        settingsRepository.putBoolean(SettingsRepository.KEY_USE_SYSTEM_FONT, enabled)
+    }
+
+    fun setAppColorVariant(variant: String) {
+        appColorVariant.value = variant
+        settingsRepository.putString(SettingsRepository.KEY_APP_COLOR_VARIANT, variant)
+    }
+
+    fun setAppColor(seed: Int, style: String?) {
+        appColorSeed.value = seed
+        appColorStyle.value = style
+        settingsRepository.putString(SettingsRepository.KEY_APP_COLOR_STYLE, style ?: "")
+        settingsRepository.putInt(SettingsRepository.KEY_APP_COLOR_SEED, seed)
+    }
+
     fun setLocationReachedFullScreenAlarmEnabled(enabled: Boolean) {
         isLocationReachedFullScreenAlarmEnabled.value = enabled
         settingsRepository.setLocationReachedFullScreenAlarmEnabled(enabled)
@@ -3625,6 +3709,11 @@ class MainViewModel : ViewModel() {
         updateRippleState(context)
     }
 
+    fun setSeasonalEffectsEnabled(enabled: Boolean) {
+        isSeasonalEffectsEnabled.value = enabled
+        settingsRepository.setSeasonalEffectsEnabled(enabled)
+    }
+
     fun setMotionBlurEnabled(
         enabled: Boolean,
         context: Context,
@@ -3639,6 +3728,10 @@ class MainViewModel : ViewModel() {
     ) {
         motionBlurScale.floatValue = scale
         settingsRepository.putFloat(SettingsRepository.KEY_MOTION_BLUR_SCALE, scale)
+    }
+
+    fun setMarqueeSpeed(multiplier: Float) {
+        settingsRepository.putFloat(SettingsRepository.KEY_MARQUEE_SPEED, multiplier)
     }
 
     fun setOnlineHelpMediaEnabled(
@@ -4172,6 +4265,11 @@ class MainViewModel : ViewModel() {
             enabled,
         )
         applyWirelessDisplayCertification(context, enabled)
+    }
+
+    fun setStayOnWeakWifiEnabled(enabled: Boolean) {
+        isStayOnWeakWifiEnabled.value = enabled
+        settingsRepository.putBoolean(SettingsRepository.KEY_STAY_ON_WEAK_WIFI, enabled)
     }
 
     /**
@@ -5256,50 +5354,8 @@ class MainViewModel : ViewModel() {
             // Permission handling should be done in UI, but we can ensure state consistency here
             return
         }
-        notificationLightingStyle.value = style
+        lighting.style.value = style
         settingsRepository.putString(SettingsRepository.KEY_EDGE_LIGHTING_STYLE, style.name)
-    }
-
-    /**
-     * Executes the set notification lighting system mode operation.
-     *
-     * @param mode [Int] Target mode.
-     * @param context [Context] Target context.
-     */
-    fun setNotificationLightingSystemMode(
-        mode: Int,
-        context: Context,
-    ) {
-        notificationLightingSystemMode.intValue = mode
-        settingsRepository.saveNotificationLightingSystemMode(mode)
-    }
-
-    /**
-     * Executes the set notification lighting color mode operation.
-     *
-     * @param mode [NotificationLightingColorMode] Target mode.
-     * @param context [Context] Target context.
-     */
-    fun setNotificationLightingColorMode(
-        mode: NotificationLightingColorMode,
-        context: Context,
-    ) {
-        notificationLightingColorMode.value = mode
-        settingsRepository.putString(SettingsRepository.KEY_EDGE_LIGHTING_COLOR_MODE, mode.name)
-    }
-
-    /**
-     * Executes the set notification lighting custom color operation.
-     *
-     * @param color [Int] Target color.
-     * @param context [Context] Target context.
-     */
-    fun setNotificationLightingCustomColor(
-        color: Int,
-        context: Context,
-    ) {
-        notificationLightingCustomColor.intValue = color
-        settingsRepository.putInt(SettingsRepository.KEY_EDGE_LIGHTING_CUSTOM_COLOR, color)
     }
 
     /**
@@ -5372,6 +5428,22 @@ class MainViewModel : ViewModel() {
         settingsRepository.setRemapActions(slot.prefKey, actions)
     }
 
+    fun setRemapIdleActions(
+        slot: RemapSlot,
+        actions: List<Action>,
+    ) {
+        remapIdleActions[slot] = actions
+        settingsRepository.setRemapActions(slot.idlePrefKey, actions)
+    }
+
+    fun setRemapIdleEnabled(
+        slot: RemapSlot,
+        enabled: Boolean,
+    ) {
+        remapIdleEnabled[slot] = enabled
+        settingsRepository.putBoolean(slot.idleEnabledPrefKey, enabled)
+    }
+
     fun setPowerChoice(
         slot: RemapSlot,
         choice: PowerChoice,
@@ -5418,6 +5490,44 @@ class MainViewModel : ViewModel() {
     fun removeAppVolumeLevel(packageName: String) {
         appVolumeLevels.value = appVolumeLevels.value - packageName
         settingsRepository.setAppVolumeLevels(appVolumeLevels.value)
+    }
+
+    fun setAppAudioFocusIgnored(
+        context: Context,
+        packageName: String,
+        ignored: Boolean,
+    ) {
+        val appContext = context.applicationContext
+        appVolumeFocusIgnored.value =
+            if (ignored) appVolumeFocusIgnored.value + packageName else appVolumeFocusIgnored.value - packageName
+        viewModelScope.launch(Dispatchers.IO) {
+            com.sameerasw.essentials.utils.media.AudioFocusController.setIgnored(appContext, packageName, ignored)
+            syncAppAudioFocus(appContext)
+        }
+    }
+
+    fun refreshAppAudioFocus(context: Context) {
+        val appContext = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) { syncAppAudioFocus(appContext) }
+    }
+
+    private suspend fun syncAppAudioFocus(context: Context) {
+        val live = com.sameerasw.essentials.utils.media.AudioFocusController.queryIgnored(context) ?: return
+        withContext(Dispatchers.Main) {
+            appVolumeFocusIgnored.value = live
+            settingsRepository.setAppVolumeFocusIgnored(live)
+        }
+    }
+
+    fun restoreAllAppAudioFocus(context: Context) {
+        val appContext = context.applicationContext
+        val known = settingsRepository.getAppVolumeFocusIgnored() + appVolumeFocusIgnored.value
+        appVolumeFocusIgnored.value = emptySet()
+        settingsRepository.setAppVolumeFocusIgnored(emptySet())
+        viewModelScope.launch(Dispatchers.IO) {
+            val packages = known + com.sameerasw.essentials.utils.media.AudioFocusController.queryIgnored(appContext).orEmpty()
+            packages.forEach { com.sameerasw.essentials.utils.media.AudioFocusController.setIgnored(appContext, it, false) }
+        }
     }
 
     fun setLockscreenShortcutsEnabled(enabled: Boolean) {
@@ -5537,6 +5647,7 @@ class MainViewModel : ViewModel() {
         duoCameraOffsetX.floatValue = settingsRepository.getDuoCameraOffsetX()
         duoCameraOffsetY.floatValue = settingsRepository.getDuoCameraOffsetY()
         duoCameraSize.floatValue = settingsRepository.getDuoCameraSize()
+        isDuoAutoDetect.value = settingsRepository.isDuoAutoDetectEnabled()
         hasMultipleDuoDisplays.value = settingsRepository.isFoldableDevice()
     }
 
@@ -5560,7 +5671,9 @@ class MainViewModel : ViewModel() {
         islandCameraPosition.value = settingsRepository.getIslandCameraPosition()
         isIslandAutoDetect.value = settingsRepository.isIslandAutoDetectEnabled()
         islandMaxWidth.floatValue = settingsRepository.getIslandMaxWidth()
+        islandPeekWidth.floatValue = settingsRepository.getIslandPeekWidth()
         islandCutoutGap.floatValue = settingsRepository.getIslandCutoutGap()
+        isIslandCameraGapEnabled.value = settingsRepository.isIslandCameraGapEnabled()
         islandPaddingAround.floatValue = settingsRepository.getIslandPaddingAround()
         islandExpandedWidth.floatValue = settingsRepository.getIslandExpandedWidth()
         islandExpandedRoundness.floatValue = settingsRepository.getIslandExpandedRoundness()
@@ -5569,11 +5682,15 @@ class MainViewModel : ViewModel() {
         islandExpandedOffsetY.floatValue = settingsRepository.getIslandExpandedOffsetY()
         islandExpandedBottomPadding.floatValue = settingsRepository.getIslandExpandedBottomPadding()
         islandExpandedScale.floatValue = settingsRepository.getIslandExpandedScale()
+        islandCarouselScale.floatValue = settingsRepository.getIslandCarouselScale()
         islandFontScale.floatValue = settingsRepository.getIslandFontScale()
         islandLandscapeTopSpacing.floatValue = settingsRepository.getIslandLandscapeTopSpacing()
         islandBorderOutlineThickness.floatValue = settingsRepository.getIslandBorderOutlineThickness()
         islandMaxItems.value = settingsRepository.getIslandMaxItems()
         isIslandBondEdge.value = settingsRepository.isIslandBondEdgeEnabled()
+        islandBondScale.floatValue = settingsRepository.getIslandBondScale()
+        isIslandAlwaysBond.value = settingsRepository.isIslandAlwaysBondEnabled()
+        isIslandBondKeepGap.value = settingsRepository.isIslandBondKeepGapEnabled()
         isIslandStatusBarAwareWidth.value = settingsRepository.isIslandStatusBarAwareWidthEnabled()
         isIslandKeepOnLandscape.value = settingsRepository.isIslandKeepOnLandscapeEnabled()
     }
@@ -5586,6 +5703,31 @@ class MainViewModel : ViewModel() {
     fun setIslandHiddenInCurrentOrientation(hidden: Boolean) {
         settingsRepository.setIslandHiddenInCurrentOrientation(hidden)
         isIslandHiddenInCurrentOrientation.value = hidden
+    }
+
+    fun setDuoShadow(enabled: Boolean) {
+        isDuoShadow.value = enabled
+        settingsRepository.setDuoShadowEnabled(enabled)
+    }
+
+    fun setDuoOutline(enabled: Boolean) {
+        isDuoOutline.value = enabled
+        settingsRepository.setDuoOutlineEnabled(enabled)
+    }
+
+    fun setDuoOutlineThickness(value: Float) {
+        duoOutlineThickness.floatValue = value
+        settingsRepository.setDuoOutlineThickness(value)
+    }
+
+    fun setDuoOutlineColorMode(value: Int) {
+        duoOutlineColorMode.intValue = value
+        settingsRepository.setDuoOutlineColorMode(value)
+    }
+
+    fun setDuoOutlineOpacity(value: Float) {
+        duoOutlineOpacity.floatValue = value
+        settingsRepository.setDuoOutlineOpacity(value)
     }
 
     fun setDuoArcThickness(value: Float) {
@@ -5634,6 +5776,11 @@ class MainViewModel : ViewModel() {
     fun setDuoBatteryChargingColorEnabled(enabled: Boolean) {
         isDuoBatteryChargingColorEnabled.value = enabled
         settingsRepository.setDuoBatteryChargingColorEnabled(enabled)
+    }
+
+    fun setDuoBatteryChargingAnimationLoop(enabled: Boolean) {
+        isDuoBatteryChargingAnimationLoop.value = enabled
+        settingsRepository.setDuoBatteryChargingAnimationLoopEnabled(enabled)
     }
 
     fun setDuoBatteryChargingColor(colorHex: String) {
@@ -5711,6 +5858,11 @@ class MainViewModel : ViewModel() {
         settingsRepository.setDuoDifferentiateWifiEnabled(enabled)
     }
 
+    fun setDuoHideTimeOnLauncher(enabled: Boolean) {
+        isDuoHideTimeOnLauncher.value = enabled
+        settingsRepository.setDuoHideTimeOnLauncherEnabled(enabled)
+    }
+
     fun setDuoShowTime(enabled: Boolean) {
         isDuoShowTime.value = enabled
         settingsRepository.setDuoShowTimeEnabled(enabled)
@@ -5774,9 +5926,19 @@ class MainViewModel : ViewModel() {
         settingsRepository.setDuoHideOnShadeEnabled(enabled)
     }
 
+    fun setDuoShowWhenIslandDismissed(enabled: Boolean) {
+        isDuoShowWhenIslandDismissed.value = enabled
+        settingsRepository.setDuoShowWhenIslandDismissedEnabled(enabled)
+    }
+
     fun setDuoTapForBrief(enabled: Boolean) {
         isDuoTapForBrief.value = enabled
         settingsRepository.setDuoTapForBriefEnabled(enabled)
+    }
+
+    fun setDuoIslandCombinedMode(mode: String) {
+        duoIslandCombinedMode.value = mode
+        settingsRepository.setDuoIslandCombinedMode(mode)
     }
 
     fun setDuoIslandCombined(enabled: Boolean) {
@@ -5840,9 +6002,19 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandCameraSize(value)
     }
 
+    fun setIslandPeekWidth(value: Float) {
+        islandPeekWidth.floatValue = value
+        settingsRepository.setIslandPeekWidth(value)
+    }
+
     fun setIslandMaxWidth(value: Float) {
         islandMaxWidth.floatValue = value
         settingsRepository.setIslandMaxWidth(value)
+    }
+
+    fun setIslandCameraGapEnabled(enabled: Boolean) {
+        isIslandCameraGapEnabled.value = enabled
+        settingsRepository.setIslandCameraGapEnabled(enabled)
     }
 
     fun setIslandCutoutGap(value: Float) {
@@ -5865,6 +6037,11 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandDevicesBatteryOrder(addresses)
     }
 
+    fun setIslandBriefEventCount(count: Int) {
+        islandBriefEventCount.intValue = count
+        settingsRepository.setIslandBriefEventCount(count)
+    }
+
     fun setIslandBriefShowAlarm(enabled: Boolean) {
         isIslandBriefShowAlarm.value = enabled
         settingsRepository.setIslandBriefShowAlarmEnabled(enabled)
@@ -5873,6 +6050,16 @@ class MainViewModel : ViewModel() {
     fun setIslandBriefEnabled(enabled: Boolean) {
         isIslandBriefEnabled.value = enabled
         settingsRepository.setIslandBriefEnabled(enabled)
+    }
+
+    fun setMediaChipEnabled(enabled: Boolean) {
+        isMediaChipEnabled.value = enabled
+        settingsRepository.setMediaChipEnabled(enabled)
+    }
+
+    fun setLiveUpdatesEnabled(enabled: Boolean) {
+        isLiveUpdatesEnabled.value = enabled
+        settingsRepository.setLiveUpdatesEnabled(enabled)
     }
 
     fun setIslandShowDevices(enabled: Boolean) {
@@ -5900,9 +6087,29 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandNavigationPeekAfterExpandEnabled(enabled)
     }
 
+    fun setIslandNavigationHideWhileDriving(enabled: Boolean) {
+        isIslandNavigationHideWhileDriving.value = enabled
+        settingsRepository.setIslandNavigationHideWhileDrivingEnabled(enabled)
+    }
+
+    fun setIslandNavigationHideInApp(enabled: Boolean) {
+        isIslandNavigationHideInApp.value = enabled
+        settingsRepository.setIslandNavigationHideInAppEnabled(enabled)
+    }
+
+    fun setIslandShowStarlink(enabled: Boolean) {
+        isIslandShowStarlink.value = enabled
+        settingsRepository.setIslandShowStarlinkEnabled(enabled)
+    }
+
     fun setIslandShowHotspot(enabled: Boolean) {
         isIslandShowHotspot.value = enabled
         settingsRepository.setIslandShowHotspotEnabled(enabled)
+    }
+
+    fun setIslandShowDeviceState(enabled: Boolean) {
+        isIslandShowDeviceState.value = enabled
+        settingsRepository.setIslandShowDeviceStateEnabled(enabled)
     }
 
     fun setIslandShowCaffeinate(enabled: Boolean) {
@@ -5989,6 +6196,11 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandCameraPosition(value)
     }
 
+    fun setIslandCarouselScale(value: Float) {
+        islandCarouselScale.floatValue = value
+        settingsRepository.setIslandCarouselScale(value)
+    }
+
     fun setIslandExpandedScale(value: Float) {
         islandExpandedScale.floatValue = value
         settingsRepository.setIslandExpandedScale(value)
@@ -6017,6 +6229,16 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandDismissOnOutsideEnabled(enabled)
     }
 
+    fun setIslandBriefAppSearch(enabled: Boolean) {
+        isIslandBriefAppSearch.value = enabled
+        settingsRepository.setIslandBriefAppSearchEnabled(enabled)
+    }
+
+    fun setIslandGestureHints(enabled: Boolean) {
+        isIslandGestureHints.value = enabled
+        settingsRepository.setIslandGestureHintsEnabled(enabled)
+    }
+
     fun setIslandHideMediaInOwnerApp(enabled: Boolean) {
         isIslandHideMediaInOwnerApp.value = enabled
         settingsRepository.setIslandHideMediaInOwnerAppEnabled(enabled)
@@ -6032,9 +6254,38 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandLandscapeTopSpacing(value)
     }
 
+    fun setIslandSwipeSwitchBubbles(enabled: Boolean) {
+        isIslandSwipeSwitchBubbles.value = enabled
+        settingsRepository.setIslandSwipeSwitchBubblesEnabled(enabled)
+    }
+
+    fun setIslandNotifKeepProgress(enabled: Boolean) {
+        isIslandNotifKeepProgress.value = enabled
+        settingsRepository.setIslandNotifKeepProgressEnabled(enabled)
+        if (enabled && combinedActive()) {
+            isDuoShowProgress.value = false
+            settingsRepository.setDuoShowProgressEnabled(false)
+        }
+    }
+
+    fun setIslandExpandedBubbles(enabled: Boolean) {
+        isIslandExpandedBubbles.value = enabled
+        settingsRepository.setIslandLiveUpdatesExpandedEnabled(enabled)
+    }
+
+    fun setIslandDismissible(enabled: Boolean) {
+        isIslandDismissible.value = enabled
+        settingsRepository.setIslandDismissibleEnabled(enabled)
+    }
+
     fun setIslandAlwaysGestures(enabled: Boolean) {
         isIslandAlwaysGestures.value = enabled
         settingsRepository.setIslandAlwaysGesturesEnabled(enabled)
+    }
+
+    fun setIslandAlwaysGesturesPortraitOnly(enabled: Boolean) {
+        isIslandAlwaysGesturesPortraitOnly.value = enabled
+        settingsRepository.setIslandAlwaysGesturesPortraitOnlyEnabled(enabled)
     }
 
     fun setIslandMaxItems(value: Int) {
@@ -6045,6 +6296,11 @@ class MainViewModel : ViewModel() {
     fun setIslandSecondaryBubble(enabled: Boolean) {
         isIslandSecondaryBubble.value = enabled
         settingsRepository.setIslandSecondaryBubbleEnabled(enabled)
+    }
+
+    fun setIslandPersistentOrder(enabled: Boolean) {
+        isIslandPersistentOrder.value = enabled
+        settingsRepository.setIslandPersistentOrderEnabled(enabled)
     }
 
     fun setIslandBalanceCompact(enabled: Boolean) {
@@ -6101,6 +6357,21 @@ class MainViewModel : ViewModel() {
     fun setIslandStatusBarAwareWidth(enabled: Boolean) {
         isIslandStatusBarAwareWidth.value = enabled
         settingsRepository.setIslandStatusBarAwareWidthEnabled(enabled)
+    }
+
+    fun setIslandAlwaysBond(enabled: Boolean) {
+        isIslandAlwaysBond.value = enabled
+        settingsRepository.setIslandAlwaysBondEnabled(enabled)
+    }
+
+    fun setIslandBondKeepGap(enabled: Boolean) {
+        isIslandBondKeepGap.value = enabled
+        settingsRepository.setIslandBondKeepGapEnabled(enabled)
+    }
+
+    fun setIslandBondScale(value: Float) {
+        islandBondScale.floatValue = value
+        settingsRepository.setIslandBondScale(value)
     }
 
     fun setIslandBondEdge(enabled: Boolean) {
@@ -6197,14 +6468,14 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandHideWhenScreenOffEnabled(enabled)
     }
 
+    fun setIslandTimeoutAfterMarquee(enabled: Boolean) {
+        isIslandTimeoutAfterMarquee.value = enabled
+        settingsRepository.setIslandTimeoutAfterMarqueeEnabled(enabled)
+    }
+
     fun setIslandTimeoutMs(value: Long) {
         islandTimeoutMs.longValue = value
         settingsRepository.setIslandTimeoutMs(value)
-    }
-
-    fun setIslandLineStageEnabled(enabled: Boolean) {
-        isIslandLineStageEnabled.value = enabled
-        settingsRepository.setIslandLineStageEnabled(enabled)
     }
 
     fun setIslandMediaPeekSongChange(enabled: Boolean) {
@@ -6237,14 +6508,19 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandMediaBubbleEnabled(enabled)
     }
 
-    fun setIslandMediaBubbleWide(enabled: Boolean) {
-        isIslandMediaBubbleWide.value = enabled
-        settingsRepository.setIslandMediaBubbleWideEnabled(enabled)
-    }
-
     fun setIslandMediaBubbleFillArt(enabled: Boolean) {
         isIslandMediaBubbleFillArt.value = enabled
         settingsRepository.setIslandMediaBubbleFillArtEnabled(enabled)
+    }
+
+    fun setIslandMediaKeepExpanded(enabled: Boolean) {
+        isIslandMediaKeepExpanded.value = enabled
+        settingsRepository.setIslandMediaKeepExpandedEnabled(enabled)
+    }
+
+    fun setIslandAttachments(enabled: Boolean) {
+        isIslandAttachments.value = enabled
+        settingsRepository.setIslandAttachmentsEnabled(enabled)
     }
 
     fun setIslandMediaShowLike(enabled: Boolean) {
@@ -6284,6 +6560,36 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandNotifHubGroupByApps(enabled)
     }
 
+    fun setIslandNotifSummaries(enabled: Boolean) {
+        isIslandNotifSummaries.value = enabled
+        settingsRepository.setIslandNotifSummariesEnabled(enabled)
+    }
+
+    fun setIslandNotifTapToExpand(enabled: Boolean) {
+        isIslandNotifTapToExpand.value = enabled
+        settingsRepository.setIslandNotifTapToExpandEnabled(enabled)
+    }
+
+    fun setIslandNotifDismissalUndo(enabled: Boolean) {
+        isIslandNotifDismissalUndo.value = enabled
+        settingsRepository.setIslandNotifDismissalUndoEnabled(enabled)
+    }
+
+    fun setIslandNotifDismissElasticity(value: Float) {
+        islandNotifDismissElasticity.floatValue = value
+        settingsRepository.setIslandNotifDismissElasticity(value)
+    }
+
+    fun setIslandNotifPreviewLines(lines: Int) {
+        islandNotifPreviewLines.intValue = lines
+        settingsRepository.setIslandNotifPreviewLines(lines)
+    }
+
+    fun setIslandNotifForceDismissOnOpen(enabled: Boolean) {
+        isIslandNotifForceDismissOnOpen.value = enabled
+        settingsRepository.setIslandNotifForceDismissOnOpen(enabled)
+    }
+
     fun setIslandNotifHubOrder(value: String) {
         islandNotifHubOrder.value = value
         settingsRepository.setIslandNotifHubOrder(value)
@@ -6302,6 +6608,17 @@ class MainViewModel : ViewModel() {
     }
 
 
+    fun setIslandMoveLiveActivities(enabled: Boolean) {
+        isIslandSecondaryBubbleSplit.value = enabled
+        settingsRepository.setIslandSecondaryBubbleSplitEnabled(enabled)
+        setIslandExpandedBubbles(enabled)
+    }
+
+    fun setIslandLiveOrder(order: String) {
+        islandLiveOrder.value = order
+        settingsRepository.setIslandLiveOrder(order)
+    }
+
     fun setIslandSecondaryBubbleSide(side: String) {
         islandSecondaryBubbleSide.value = side
         settingsRepository.setIslandSecondaryBubbleSide(side)
@@ -6318,6 +6635,11 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandNotifSkipSilentEnabled(enabled)
     }
 
+    fun setIslandNotifShowTime(enabled: Boolean) {
+        isIslandNotifShowTime.value = enabled
+        settingsRepository.setIslandNotifShowTimeEnabled(enabled)
+    }
+
     fun setIslandNotifFollowDnd(enabled: Boolean) {
         isIslandNotifFollowDnd.value = enabled
         settingsRepository.setIslandNotifFollowDndEnabled(enabled)
@@ -6326,6 +6648,26 @@ class MainViewModel : ViewModel() {
     fun setIslandNotifFilterApps(enabled: Boolean) {
         isIslandNotifFilterApps.value = enabled
         settingsRepository.setIslandNotifFilterAppsEnabled(enabled)
+    }
+
+    fun loadIslandNotifSkipChatPictureApps(): List<AppSelection> = settingsRepository.loadIslandNotifSkipChatPictureApps()
+
+    fun saveIslandNotifSkipChatPictureApps(apps: List<AppSelection>) {
+        settingsRepository.saveIslandNotifSkipChatPictureApps(apps)
+    }
+
+    fun updateIslandNotifSkipChatPictureApp(packageName: String, enabled: Boolean) {
+        settingsRepository.updateIslandNotifSkipChatPictureAppSelection(packageName, enabled)
+    }
+
+    fun loadIslandNotifExpandApps(): List<AppSelection> = settingsRepository.loadIslandNotifExpandApps()
+
+    fun saveIslandNotifExpandApps(apps: List<AppSelection>) {
+        settingsRepository.saveIslandNotifExpandApps(apps)
+    }
+
+    fun updateIslandNotifExpandApp(packageName: String, enabled: Boolean) {
+        settingsRepository.updateIslandNotifExpandAppSelection(packageName, enabled)
     }
 
     fun loadIslandNotifFilterApps(): List<AppSelection> = settingsRepository.loadIslandNotifFilterApps()
@@ -6343,13 +6685,9 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandTapToOpenExpandedEnabled(enabled)
     }
 
-    fun setIslandNotifKeepProgress(enabled: Boolean) {
-        isIslandNotifKeepProgress.value = enabled
-        settingsRepository.setIslandNotifKeepProgressEnabled(enabled)
-        if (enabled && combinedActive()) {
-            isDuoShowProgress.value = false
-            settingsRepository.setDuoShowProgressEnabled(false)
-        }
+    fun setIslandInlinePeek(enabled: Boolean) {
+        isIslandInlinePeek.value = enabled
+        settingsRepository.setIslandInlinePeekEnabled(enabled)
     }
 
     fun setIslandNotifPeekStyle(style: String) {
@@ -6387,6 +6725,21 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandGlowIntensity(value)
     }
 
+    fun setIslandGlowSize(value: Float) {
+        islandGlowSize.floatValue = value
+        settingsRepository.setIslandGlowSize(value)
+    }
+
+    fun setIslandGlowDynamic(enabled: Boolean) {
+        isIslandGlowDynamic.value = enabled
+        settingsRepository.setIslandGlowDynamicEnabled(enabled)
+    }
+
+    fun setIslandGlowColor(colorHex: String) {
+        islandGlowColor.value = colorHex
+        settingsRepository.setIslandGlowColor(colorHex)
+    }
+
     fun setIslandNotifThemedBubble(enabled: Boolean) {
         isIslandNotifThemedBubble.value = enabled
         settingsRepository.setIslandNotifThemedBubbleEnabled(enabled)
@@ -6415,6 +6768,46 @@ class MainViewModel : ViewModel() {
     fun setIslandBorderOutlineHiddenWhenExpanded(hidden: Boolean) {
         isIslandBorderOutlineHiddenWhenExpanded.value = hidden
         settingsRepository.setIslandBorderOutlineHiddenWhenExpanded(hidden)
+    }
+
+    fun setIslandShadow(enabled: Boolean) {
+        isIslandShadow.value = enabled
+        settingsRepository.setIslandShadowEnabled(enabled)
+    }
+
+    fun setIslandShadowBlur(value: Float) {
+        islandShadowBlur.floatValue = value
+        settingsRepository.setIslandShadowBlur(value)
+    }
+
+    fun setIslandShadowSpread(value: Float) {
+        islandShadowSpread.floatValue = value
+        settingsRepository.setIslandShadowSpread(value)
+    }
+
+    fun setIslandShadowOffsetY(value: Float) {
+        islandShadowOffsetY.floatValue = value
+        settingsRepository.setIslandShadowOffsetY(value)
+    }
+
+    fun setIslandShadowOpacity(value: Float) {
+        islandShadowOpacity.floatValue = value
+        settingsRepository.setIslandShadowOpacity(value)
+    }
+
+    fun setIslandShadowWhen(value: String) {
+        islandShadowWhen.value = value
+        settingsRepository.setIslandShadowWhen(value)
+    }
+
+    fun setIslandShadowInvertDark(enabled: Boolean) {
+        isIslandShadowInvertDark.value = enabled
+        settingsRepository.setIslandShadowInvertDarkEnabled(enabled)
+    }
+
+    fun setIslandShadowDynamic(enabled: Boolean) {
+        isIslandShadowDynamic.value = enabled
+        settingsRepository.setIslandShadowDynamicEnabled(enabled)
     }
 
     fun setIslandPulseShadow(enabled: Boolean) {
@@ -6524,6 +6917,11 @@ class MainViewModel : ViewModel() {
         settingsRepository.setIslandBatteryIconConditional(enabled)
     }
 
+    fun setIslandBatteryStatusIcon(enabled: Boolean) {
+        isIslandBatteryStatusIcon.value = enabled
+        settingsRepository.setIslandBatteryStatusIconEnabled(enabled)
+    }
+
     fun setIslandBatteryPercentageConditional(enabled: Boolean) {
         isIslandBatteryPercentageConditional.value = enabled
         settingsRepository.setIslandBatteryPercentageConditional(enabled)
@@ -6582,6 +6980,16 @@ class MainViewModel : ViewModel() {
     fun setDuoHideWhenLocked(enabled: Boolean) {
         isDuoHideWhenLocked.value = enabled
         settingsRepository.setDuoHideWhenLockedEnabled(enabled)
+    }
+
+    fun setDuoAdaptiveContrast(enabled: Boolean) {
+        isDuoAdaptiveContrast.value = enabled
+        settingsRepository.setDuoAdaptiveContrastEnabled(enabled)
+    }
+
+    fun setDuoMatchIslandColors(enabled: Boolean) {
+        isDuoMatchIslandColors.value = enabled
+        settingsRepository.setDuoMatchIslandColorsEnabled(enabled)
     }
 
     fun setDuoUseMaterialYou(enabled: Boolean) {
@@ -6702,41 +7110,15 @@ class MainViewModel : ViewModel() {
                 statusGlanceSelectedCalendarIds.value = savedSelected
             }
 
-            val calendars = mutableListOf<CalendarAccount>()
-            val projection =
-                arrayOf(
-                    CalendarContract.Calendars._ID,
-                    CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-                    CalendarContract.Calendars.ACCOUNT_NAME,
-                    CalendarContract.Calendars.CALENDAR_COLOR,
-                )
-
-            context.contentResolver
-                .query(
-                    CalendarContract.Calendars.CONTENT_URI,
-                    projection,
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    val idColumn = cursor.getColumnIndex(CalendarContract.Calendars._ID)
-                    val nameColumn = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
-                    val accountColumn = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
-
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getLong(idColumn)
-                        val name = cursor.getString(nameColumn) ?: context.getString(R.string.calendar_unnamed)
-                        val account = cursor.getString(accountColumn) ?: context.getString(R.string.calendar_local)
-
-                        calendars.add(
-                            CalendarAccount(
-                                id,
-                                name,
-                                account,
-                                savedSelected.isEmpty() || savedSelected.contains(id.toString()),
-                            ),
-                        )
-                    }
+            val calendars =
+                CalendarRepository.queryCalendars(context).map { calendar ->
+                    val id = calendar.id
+                    CalendarAccount(
+                        id,
+                        calendar.name.ifBlank { context.getString(R.string.calendar_unnamed) },
+                        calendar.accountName.ifBlank { context.getString(R.string.calendar_local) },
+                        savedSelected.isEmpty() || savedSelected.contains(id.toString()),
+                    )
                 }
 
             withContext(Dispatchers.Main) {
@@ -6774,6 +7156,11 @@ class MainViewModel : ViewModel() {
     fun setStatusGlanceShowTime(enabled: Boolean) {
         isStatusGlanceShowTime.value = enabled
         settingsRepository.setStatusGlanceShowTimeEnabled(enabled)
+    }
+
+    fun setStatusGlanceShowSeconds(enabled: Boolean) {
+        isStatusGlanceShowSeconds.value = enabled
+        settingsRepository.setStatusGlanceShowSecondsEnabled(enabled)
     }
 
     fun setStatusGlanceBackgroundPill(enabled: Boolean) {
@@ -6932,34 +7319,9 @@ class MainViewModel : ViewModel() {
         enabled: Boolean,
         context: Context,
     ) {
-        isConsciousGateEnabled.value = enabled
+        consciousGate.enabled.value = enabled
         settingsRepository.putBoolean(SettingsRepository.KEY_CONSCIOUS_GATE_ENABLED, enabled)
         updateAppDetectionService(context)
-    }
-
-    fun setConsciousGateDelaySeconds(seconds: Int) {
-        consciousGateDelaySeconds.intValue = seconds
-        settingsRepository.setConsciousGateDelaySeconds(seconds)
-    }
-
-    fun setConsciousGateReappearMinutes(minutes: Int) {
-        consciousGateReappearMinutes.intValue = minutes
-        settingsRepository.setConsciousGateReappearMinutes(minutes)
-    }
-
-    fun setConsciousGateFeelEverySecondEnabled(enabled: Boolean) {
-        isConsciousGateFeelEverySecondEnabled.value = enabled
-        settingsRepository.setConsciousGateFeelEverySecond(enabled)
-    }
-
-    fun setConsciousGateTitle(title: String) {
-        consciousGateTitle.value = title
-        settingsRepository.setConsciousGateTitle(title)
-    }
-
-    fun setConsciousGateMessage(message: String) {
-        consciousGateMessage.value = message
-        settingsRepository.setConsciousGateMessage(message)
     }
 
     /**
@@ -7009,101 +7371,6 @@ class MainViewModel : ViewModel() {
     fun setLikeSongAodOverlayEnabled(enabled: Boolean) {
         isLikeSongAodOverlayEnabled.value = enabled
         settingsRepository.putBoolean(SettingsRepository.KEY_LIKE_SONG_AOD_OVERLAY_ENABLED, enabled)
-    }
-
-    val isAmbientMusicGlanceEnabled = mutableStateOf(false)
-
-    /**
-     * Executes the set ambient music glance enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun setAmbientMusicGlanceEnabled(enabled: Boolean) {
-        isAmbientMusicGlanceEnabled.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_ENABLED, enabled)
-    }
-
-    /**
-     * Executes the set ambient music glance random shapes enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun setAmbientMusicGlanceRandomShapesEnabled(enabled: Boolean) {
-        isAmbientMusicGlanceRandomShapesEnabled.value = enabled
-        settingsRepository.putBoolean(
-            SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_RANDOM_SHAPES,
-            enabled,
-        )
-    }
-
-    /**
-     * Executes the set ambient music glance album art mode operation.
-     *
-     * @param mode [String] Target mode.
-     */
-    fun setAmbientMusicGlanceAlbumArtMode(mode: String) {
-        ambientMusicGlanceAlbumArtMode.value = mode
-        settingsRepository.setAmbientMusicGlanceAlbumArtMode(mode)
-    }
-
-    /**
-     * Executes the set ambient music glance clock size operation.
-     *
-     * @param size [Int] Target size.
-     */
-    fun setAmbientMusicGlanceClockSize(size: Int) {
-        ambientMusicGlanceClockSize.intValue = size
-        settingsRepository.setAmbientMusicGlanceClockSize(size)
-    }
-
-    /**
-     * Executes the set ambient music glance clock weight operation.
-     *
-     * @param weight [Int] Target weight.
-     */
-    fun setAmbientMusicGlanceClockWeight(weight: Int) {
-        ambientMusicGlanceClockWeight.intValue = weight
-        settingsRepository.setAmbientMusicGlanceClockWeight(weight)
-    }
-
-    /**
-     * Executes the set ambient music glance clock width operation.
-     *
-     * @param width [Int] Target width.
-     */
-    fun setAmbientMusicGlanceClockWidth(width: Int) {
-        ambientMusicGlanceClockWidth.intValue = width
-        settingsRepository.setAmbientMusicGlanceClockWidth(width)
-    }
-
-    /**
-     * Executes the set ambient music glance clock roundness operation.
-     *
-     * @param roundness [Int] Target roundness.
-     */
-    fun setAmbientMusicGlanceClockRoundness(roundness: Int) {
-        ambientMusicGlanceClockRoundness.intValue = roundness
-        settingsRepository.setAmbientMusicGlanceClockRoundness(roundness)
-    }
-
-    /**
-     * Executes the set ambient music glance force fill while charging enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun setAmbientMusicGlanceForceFillWhileChargingEnabled(enabled: Boolean) {
-        isAmbientMusicGlanceForceFillWhileChargingEnabled.value = enabled
-        settingsRepository.setAmbientMusicGlanceForceFillWhileChargingEnabled(enabled)
-    }
-
-    /**
-     * Executes the set ambient music glance respect notifications enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun setAmbientMusicGlanceRespectNotificationsEnabled(enabled: Boolean) {
-        isAmbientMusicGlanceRespectNotificationsEnabled.value = enabled
-        settingsRepository.setAmbientMusicGlanceRespectNotificationsEnabled(enabled)
     }
 
     /**
@@ -7544,19 +7811,6 @@ class MainViewModel : ViewModel() {
     }
 
     /**
-     * Executes the set ambient music glance docked mode enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun setAmbientMusicGlanceDockedModeEnabled(enabled: Boolean) {
-        isAmbientMusicGlanceDockedModeEnabled.value = enabled
-        settingsRepository.putBoolean(
-            SettingsRepository.KEY_AMBIENT_MUSIC_GLANCE_DOCKED_MODE,
-            enabled,
-        )
-    }
-
-    /**
      * Executes the set calendar sync enabled operation.
      *
      * @param enabled [Boolean] Target enabled.
@@ -7615,41 +7869,15 @@ class MainViewModel : ViewModel() {
                 selectedCalendarIds.value = savedSelected
             }
 
-            val calendars = mutableListOf<CalendarAccount>()
-            val projection =
-                arrayOf(
-                    CalendarContract.Calendars._ID,
-                    CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-                    CalendarContract.Calendars.ACCOUNT_NAME,
-                    CalendarContract.Calendars.CALENDAR_COLOR,
-                )
-
-            context.contentResolver
-                .query(
-                    CalendarContract.Calendars.CONTENT_URI,
-                    projection,
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    val idColumn = cursor.getColumnIndex(CalendarContract.Calendars._ID)
-                    val nameColumn = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
-                    val accountColumn = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
-
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getLong(idColumn)
-                        val name = cursor.getString(nameColumn) ?: context.getString(R.string.calendar_unnamed)
-                        val account = cursor.getString(accountColumn) ?: context.getString(R.string.calendar_local)
-
-                        calendars.add(
-                            CalendarAccount(
-                                id,
-                                name,
-                                account,
-                                selectedCalendarIds.value.contains(id.toString()),
-                            ),
-                        )
-                    }
+            val calendars =
+                CalendarRepository.queryCalendars(context).map { calendar ->
+                    val id = calendar.id
+                    CalendarAccount(
+                        id,
+                        calendar.name.ifBlank { context.getString(R.string.calendar_unnamed) },
+                        calendar.accountName.ifBlank { context.getString(R.string.calendar_local) },
+                        selectedCalendarIds.value.contains(id.toString()),
+                    )
                 }
 
             withContext(Dispatchers.Main) {
@@ -7806,34 +8034,6 @@ class MainViewModel : ViewModel() {
     }
 
     /**
-     * Executes the save notification lighting pulse count operation.
-     *
-     * @param context [Context] Target context.
-     * @param count [Float] Target count.
-     */
-    fun saveNotificationLightingPulseCount(
-        context: Context,
-        count: Float,
-    ) {
-        notificationLightingPulseCount.value = count
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_PULSE_COUNT, count)
-    }
-
-    /**
-     * Executes the save notification lighting pulse duration operation.
-     *
-     * @param context [Context] Target context.
-     * @param duration [Float] Target duration.
-     */
-    fun saveNotificationLightingPulseDuration(
-        context: Context,
-        duration: Float,
-    ) {
-        notificationLightingPulseDuration.value = duration
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_PULSE_DURATION, duration)
-    }
-
-    /**
      * Executes the set flashlight pulse enabled operation.
      *
      * @param enabled [Boolean] Target enabled.
@@ -7945,22 +8145,22 @@ class MainViewModel : ViewModel() {
         putExtra("stroke_thickness_dp", thickness)
         putExtra("is_preview", isPreview)
         putExtra("ignore_screen_state", true)
-        putExtra("style", (styleOverride ?: notificationLightingStyle.value).name)
-        putExtra("color_mode", notificationLightingColorMode.value.name)
-        putExtra("custom_color", notificationLightingCustomColor.intValue)
-        putExtra("pulse_count", notificationLightingPulseCount.value.toInt())
-        putExtra("pulse_duration", notificationLightingPulseDuration.value.toLong())
+        putExtra("style", (styleOverride ?: lighting.style.value).name)
+        putExtra("color_mode", lighting.colorMode.value.name)
+        putExtra("custom_color", lighting.customColor.intValue)
+        putExtra("pulse_count", lighting.pulseCount.value.toInt())
+        putExtra("pulse_duration", lighting.pulseDuration.value.toLong())
         putExtra(
             "glow_sides",
-            notificationLightingGlowSides.value.map { it.name }.toTypedArray(),
+            lighting.glowSides.value.map { it.name }.toTypedArray(),
         )
-        putExtra("indicator_x", notificationLightingIndicatorX.value)
-        putExtra("indicator_y", notificationLightingIndicatorY.value)
-        putExtra("indicator_scale", notificationLightingIndicatorScale.value)
-        putExtra("sweep_position", notificationLightingSweepPosition.value.name)
-        putExtra("sweep_thickness", notificationLightingSweepThickness.floatValue)
-        putExtra("random_shapes", notificationLightingSweepRandomShapes.value)
-        putExtra("system_lighting_mode", notificationLightingSystemMode.intValue)
+        putExtra("indicator_x", lighting.indicatorX.value)
+        putExtra("indicator_y", lighting.indicatorY.value)
+        putExtra("indicator_scale", lighting.indicatorScale.value)
+        putExtra("sweep_position", lighting.sweepPosition.value.name)
+        putExtra("sweep_thickness", lighting.sweepThickness.floatValue)
+        putExtra("random_shapes", lighting.sweepRandomShapes.value)
+        putExtra("system_lighting_mode", lighting.systemMode.intValue)
         ripple.toConfig().writeTo(this)
         dash.toConfig().writeTo(this)
     }
@@ -7971,7 +8171,7 @@ class MainViewModel : ViewModel() {
      * @param context [Context] Target context.
      */
     fun triggerNotificationLighting(context: Context) {
-        if (notificationLightingStyle.value == NotificationLightingStyle.SYSTEM) {
+        if (lighting.style.value == NotificationLightingStyle.SYSTEM) {
             triggerNotificationLightingSystem(context)
             return
         }
@@ -8010,13 +8210,13 @@ class MainViewModel : ViewModel() {
         val centerY = heightPx / 2
 
         val command =
-            if (notificationLightingSystemMode.intValue == 0) {
+            if (lighting.systemMode.intValue == 0) {
                 "cmd statusbar charging-ripple"
-            } else if (notificationLightingSystemMode.intValue == 1) {
+            } else if (lighting.systemMode.intValue == 1) {
                 "cmd statusbar auth-ripple custom $centerX $centerY"
             } else {
-                val posX = (notificationLightingIndicatorX.value / 100f * widthPx).toInt()
-                val posY = (notificationLightingIndicatorY.value / 100f * heightPx).toInt()
+                val posX = (lighting.indicatorX.value / 100f * widthPx).toInt()
+                val posY = (lighting.indicatorY.value / 100f * heightPx).toInt()
                 "cmd statusbar auth-ripple custom $posX $posY"
             }
 
@@ -8132,9 +8332,9 @@ class MainViewModel : ViewModel() {
         y: Float,
         scale: Float,
     ) {
-        notificationLightingIndicatorX.value = x
-        notificationLightingIndicatorY.value = y
-        notificationLightingIndicatorScale.value = scale
+        lighting.indicatorX.value = x
+        lighting.indicatorY.value = y
+        lighting.indicatorScale.value = scale
 
         try {
             val intent =
@@ -8176,8 +8376,8 @@ class MainViewModel : ViewModel() {
         position: NotificationLightingSweepPosition,
         thickness: Float,
     ) {
-        notificationLightingSweepPosition.value = position
-        notificationLightingSweepThickness.floatValue = thickness
+        lighting.sweepPosition.value = position
+        lighting.sweepThickness.floatValue = thickness
 
         try {
             val intent =
@@ -8235,8 +8435,35 @@ class MainViewModel : ViewModel() {
         tab: com.sameerasw.essentials.domain.DIYTabs,
         context: Context,
     ) {
-        defaultTab.value = tab
-        settingsRepository.saveDIYTab(tab)
+        val target = if (isTabInToolbar(tab)) tab else DIYTabs.ESSENTIALS
+        defaultTab.value = target
+        settingsRepository.saveDIYTab(target)
+    }
+
+    private fun isTabInToolbar(tab: DIYTabs): Boolean = tab !in DIYTabs.MOVABLE || tab in toolbarTabs.value
+
+    private fun ensureDefaultTabVisible() {
+        if (!isTabInToolbar(defaultTab.value)) {
+            defaultTab.value = DIYTabs.ESSENTIALS
+            settingsRepository.saveDIYTab(DIYTabs.ESSENTIALS)
+        }
+    }
+
+    fun setToolbarTabs(tabs: List<DIYTabs>) {
+        val sanitized = tabs.filter { it in DIYTabs.MOVABLE }.distinct()
+        settingsRepository.saveToolbarTabs(sanitized)
+        toolbarTabs.value = sanitized
+        ensureDefaultTabVisible()
+    }
+
+    fun setToolbarShowLabels(enabled: Boolean) {
+        settingsRepository.setToolbarShowLabels(enabled)
+        isToolbarShowLabels.value = enabled
+    }
+
+    fun setUserDisplayName(name: String) {
+        settingsRepository.setUserDisplayName(name)
+        userDisplayName.value = name
     }
 
     fun setAppIcon(
@@ -8246,160 +8473,6 @@ class MainViewModel : ViewModel() {
         selectedAppIcon.value = appIcon
         settingsRepository.setAppIcon(appIcon)
         AppIconUtil.setAppIcon(context, appIcon)
-    }
-
-    /**
-     * Executes the set keyboard height operation.
-     *
-     * @param height [Float] Target height.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardHeight(
-        height: Float,
-        context: Context,
-    ) {
-        keyboardHeight.floatValue = height
-        settingsRepository.putFloat(SettingsRepository.KEY_KEYBOARD_HEIGHT, height)
-    }
-
-    /**
-     * Executes the set keyboard bottom padding operation.
-     *
-     * @param padding [Float] Target padding.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardBottomPadding(
-        padding: Float,
-        context: Context,
-    ) {
-        keyboardBottomPadding.floatValue = padding
-        settingsRepository.putFloat(SettingsRepository.KEY_KEYBOARD_BOTTOM_PADDING, padding)
-    }
-
-    /**
-     * Executes the set keyboard roundness operation.
-     *
-     * @param roundness [Float] Target roundness.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardRoundness(
-        roundness: Float,
-        context: Context,
-    ) {
-        keyboardRoundness.floatValue = roundness
-        settingsRepository.putFloat(SettingsRepository.KEY_KEYBOARD_ROUNDNESS, roundness)
-    }
-
-    /**
-     * Executes the set keyboard haptics enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardHapticsEnabled(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isKeyboardHapticsEnabled.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_HAPTICS_ENABLED, enabled)
-    }
-
-    /**
-     * Executes the set keyboard functions bottom operation.
-     *
-     * @param isBottom [Boolean] Target is bottom.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardFunctionsBottom(
-        isBottom: Boolean,
-        context: Context,
-    ) {
-        isKeyboardFunctionsBottom.value = isBottom
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_FUNCTIONS_BOTTOM, isBottom)
-    }
-
-    /**
-     * Executes the set keyboard functions padding operation.
-     *
-     * @param padding [Float] Target padding.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardFunctionsPadding(
-        padding: Float,
-        context: Context,
-    ) {
-        keyboardFunctionsPadding.floatValue = padding
-        settingsRepository.putFloat(SettingsRepository.KEY_KEYBOARD_FUNCTIONS_PADDING, padding)
-    }
-
-    /**
-     * Executes the set keyboard haptic strength operation.
-     *
-     * @param strength [Float] Target strength.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardHapticStrength(
-        strength: Float,
-        context: Context,
-    ) {
-        keyboardHapticStrength.floatValue = strength
-        settingsRepository.putFloat(SettingsRepository.KEY_KEYBOARD_HAPTIC_STRENGTH, strength)
-    }
-
-    /**
-     * Executes the set keyboard shape operation.
-     *
-     * @param shape [Int] Target shape.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardShape(
-        shape: Int,
-        context: Context,
-    ) {
-        keyboardShape.intValue = shape
-        settingsRepository.putInt(SettingsRepository.KEY_KEYBOARD_SHAPE, shape)
-    }
-
-    /**
-     * Executes the set keyboard always dark operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardAlwaysDark(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isKeyboardAlwaysDark.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_ALWAYS_DARK, enabled)
-    }
-
-    /**
-     * Executes the set keyboard pitch black operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardPitchBlack(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isKeyboardPitchBlack.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_PITCH_BLACK, enabled)
-    }
-
-    /**
-     * Executes the set keyboard clipboard enabled operation.
-     *
-     * @param enabled [Boolean] Target enabled.
-     * @param context [Context] Target context.
-     */
-    fun setKeyboardClipboardEnabled(
-        enabled: Boolean,
-        context: Context,
-    ) {
-        isKeyboardClipboardEnabled.value = enabled
-        settingsRepository.putBoolean(SettingsRepository.KEY_KEYBOARD_CLIPBOARD_ENABLED, enabled)
     }
 
     /**
@@ -9107,6 +9180,38 @@ class MainViewModel : ViewModel() {
         )
     }
 
+    fun setFreezeSort(sort: com.sameerasw.essentials.domain.model.AppSort) {
+        freezeSort.value = sort
+        if (isFreezeSaveLastSelection.value) settingsRepository.putString(SettingsRepository.KEY_FREEZE_SORT, sort.name)
+    }
+
+    fun setFreezeSelectedTag(tagId: String?) {
+        freezeSelectedTagId.value = tagId
+        if (isFreezeSaveLastSelection.value) settingsRepository.putString(SettingsRepository.KEY_FREEZE_SELECTED_TAG, tagId.orEmpty())
+    }
+
+    fun setFreezeSaveLastSelection(enabled: Boolean) {
+        isFreezeSaveLastSelection.value = enabled
+        settingsRepository.putBoolean(SettingsRepository.KEY_FREEZE_SAVE_LAST_SELECTION, enabled)
+        settingsRepository.putString(SettingsRepository.KEY_FREEZE_SORT, if (enabled) freezeSort.value.name else "")
+        settingsRepository.putString(SettingsRepository.KEY_FREEZE_SELECTED_TAG, if (enabled) freezeSelectedTagId.value.orEmpty() else "")
+    }
+
+    private fun sameFreezeApps(
+        old: List<NotificationApp>,
+        new: List<NotificationApp>,
+    ): Boolean =
+        old.size == new.size &&
+            old.indices.all { i ->
+                val a = old[i]
+                val b = new[i]
+                a.packageName == b.packageName &&
+                    a.appName == b.appName &&
+                    a.isEnabled == b.isEnabled &&
+                    a.isSystemApp == b.isSystemApp &&
+                    a.icon === b.icon
+            }
+
     /**
      * Executes the refresh freeze picked apps operation.
      *
@@ -9120,39 +9225,26 @@ class MainViewModel : ViewModel() {
         viewModelScope.launch {
             if (!silent) isFreezePickedAppsLoading.value = true
             try {
-                // Background processing for heavy list operations
-                val result =
+                val currentExcluded = freezeAutoExcludedApps.value
+                val (result, filteredExcluded) =
                     withContext(Dispatchers.Default) {
-                        // Only load apps that are actually marked as secondary selected (picked)
                         val selections = loadFreezeSelectedApps(context).filter { it.isEnabled }
-                        if (selections.isEmpty()) return@withContext emptyList()
+                        if (selections.isEmpty()) return@withContext emptyList<NotificationApp>() to emptySet<String>()
 
-                        // Efficiently load only the apps that are actually marked as secondary selected (picked)
-                        val pickedPkgNames = selections.map { it.packageName }
-                        val relevantApps = AppUtil.getAppsByPackageNames(context, pickedPkgNames)
-
+                        val pickedPkgNames = selections.mapTo(HashSet()) { it.packageName }
+                        val relevantApps = AppUtil.getAppsByPackageNames(context, selections.map { it.packageName })
                         val merged = AppUtil.mergeWithSavedApps(relevantApps, selections)
-                        val currentExcluded = freezeAutoExcludedApps.value
+                        val excluded = currentExcluded.filterTo(HashSet()) { it in pickedPkgNames }
 
-                        // Cleanup: remove package names that are no longer picked (still on main because it updates state)
-                        val filteredExcluded =
-                            currentExcluded.filter { pickedPkgNames.contains(it) }.toSet()
-
-                        // Prepare final list in background
                         merged
-                            .map { it.copy(isEnabled = !filteredExcluded.contains(it.packageName)) }
-                            .sortedBy { it.appName.lowercase() }
+                            .map { it.copy(isEnabled = it.packageName !in excluded) }
+                            .sortedBy { it.appName.lowercase() } to excluded
                     }
 
-                // Final state update on Main
-                freezePickedApps.value = result
+                if (!sameFreezeApps(freezePickedApps.value, result)) {
+                    freezePickedApps.value = result
+                }
 
-                // Exclude check (this part still needs to update state if cleaned up)
-                val currentExcluded = freezeAutoExcludedApps.value
-                val selections = loadFreezeSelectedApps(context).filter { it.isEnabled }
-                val pickedPkgNames = selections.map { it.packageName }
-                val filteredExcluded =
-                    currentExcluded.filter { pickedPkgNames.contains(it) }.toSet()
                 if (filteredExcluded.size != currentExcluded.size) {
                     freezeAutoExcludedApps.value = filteredExcluded
                     settingsRepository.saveFreezeAutoExcludedApps(filteredExcluded)
@@ -9168,10 +9260,13 @@ class MainViewModel : ViewModel() {
      *
      * @param context [Context] Target context.
      */
-    fun freezeAllAuto(context: Context) {
+    fun freezeAllAuto(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             com.sameerasw.essentials.utils.FreezeManager
-                .freezeAll(context)
+                .freezeAll(context, packageFilter)
         }
     }
 
@@ -9180,10 +9275,13 @@ class MainViewModel : ViewModel() {
      *
      * @param context [Context] Target context.
      */
-    fun unfreezeAllAuto(context: Context) {
+    fun unfreezeAllAuto(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             com.sameerasw.essentials.utils.FreezeManager
-                .unfreezeAll(context)
+                .unfreezeAll(context, packageFilter)
         }
     }
 
@@ -9192,10 +9290,13 @@ class MainViewModel : ViewModel() {
      *
      * @param context [Context] Target context.
      */
-    fun freezeAllManual(context: Context) {
+    fun freezeAllManual(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             com.sameerasw.essentials.utils.FreezeManager
-                .freezeAllManual(context)
+                .freezeAllManual(context, packageFilter)
         }
     }
 
@@ -9204,10 +9305,13 @@ class MainViewModel : ViewModel() {
      *
      * @param context [Context] Target context.
      */
-    fun unfreezeAllManual(context: Context) {
+    fun unfreezeAllManual(
+        context: Context,
+        packageFilter: Set<String>? = null,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             com.sameerasw.essentials.utils.FreezeManager
-                .unfreezeAllManual(context)
+                .unfreezeAllManual(context, packageFilter)
         }
     }
 
@@ -9569,111 +9673,6 @@ class MainViewModel : ViewModel() {
     }
 
     /**
-     * Executes the set notification lighting glow sides operation.
-     *
-     * @param sides [Set<NotificationLightingSide>] Target sides.
-     * @param context [Context] Target context.
-     */
-    fun setNotificationLightingGlowSides(
-        sides: Set<NotificationLightingSide>,
-        context: Context,
-    ) {
-        notificationLightingGlowSides.value = sides
-        settingsRepository.saveNotificationLightingGlowSides(sides)
-    }
-
-    /**
-     * Executes the save notification lighting indicator x operation.
-     *
-     * @param context [Context] Target context.
-     * @param x [Float] Target x.
-     */
-    fun saveNotificationLightingIndicatorX(
-        context: Context,
-        x: Float,
-    ) {
-        notificationLightingIndicatorX.value = x
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_X, x)
-    }
-
-    /**
-     * Executes the save notification lighting indicator y operation.
-     *
-     * @param context [Context] Target context.
-     * @param y [Float] Target y.
-     */
-    fun saveNotificationLightingIndicatorY(
-        context: Context,
-        y: Float,
-    ) {
-        notificationLightingIndicatorY.value = y
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_Y, y)
-    }
-
-    /**
-     * Executes the save notification lighting indicator scale operation.
-     *
-     * @param context [Context] Target context.
-     * @param scale [Float] Target scale.
-     */
-    fun saveNotificationLightingIndicatorScale(
-        context: Context,
-        scale: Float,
-    ) {
-        notificationLightingIndicatorScale.value = scale
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_INDICATOR_SCALE, scale)
-    }
-
-    fun setNotificationLightingSweepPosition(
-        position: NotificationLightingSweepPosition,
-        context: Context,
-    ) {
-        notificationLightingSweepPosition.value = position
-        settingsRepository.saveNotificationLightingSweepPosition(position)
-    }
-
-    /**
-     * Executes the save notification lighting sweep thickness operation.
-     *
-     * @param context [Context] Target context.
-     * @param thickness [Float] Target thickness.
-     */
-    fun saveNotificationLightingSweepThickness(
-        context: Context,
-        thickness: Float,
-    ) {
-        notificationLightingSweepThickness.floatValue = thickness
-        settingsRepository.putFloat(SettingsRepository.KEY_EDGE_LIGHTING_SWEEP_THICKNESS, thickness)
-    }
-
-    /**
-     * Executes the save notification lighting sweep random shapes operation.
-     *
-     * @param context [Context] Target context.
-     * @param enabled [Boolean] Target enabled.
-     */
-    fun saveNotificationLightingSweepRandomShapes(
-        context: Context,
-        enabled: Boolean,
-    ) {
-        notificationLightingSweepRandomShapes.value = enabled
-        settingsRepository.putBoolean(
-            SettingsRepository.KEY_EDGE_LIGHTING_SWEEP_RANDOM_SHAPES,
-            enabled,
-        )
-    }
-
-    /**
-     * Executes the save edge lighting sweep selected shapes operation.
-     *
-     * @param shapes [Set<String>] Target shapes.
-     */
-    fun saveEdgeLightingSweepSelectedShapes(shapes: Set<String>) {
-        edgeLightingSweepSelectedShapes.value = shapes
-        settingsRepository.saveEdgeLightingSweepSelectedShapes(shapes)
-    }
-
-    /**
      * Executes the export configs operation.
      *
      * @param context [Context] Target context.
@@ -9696,17 +9695,14 @@ class MainViewModel : ViewModel() {
             settingsRepository.syncSystemSettingsWithSaved()
             com.sameerasw.essentials.domain.diy.DIYRepository
                 .reloadAutomations()
+            ModesRepository.reload()
+            viewModelScope.launch(Dispatchers.IO) { ModesController.sync(context.applicationContext) }
+            com.sameerasw.essentials.utils.StatusBarManager.update(context.applicationContext)
             refreshFreezePickedApps(context, silent = true)
             check(context)
         }
         return success
     }
-
-    data class FreezeBackupData(
-        val apps: List<AppSelection>? = null,
-        val tags: List<com.sameerasw.essentials.domain.model.AppTag>? = null,
-        val appTagMap: Map<String, List<String>>? = null,
-    )
 
     /**
      * Executes the export freeze apps operation.
@@ -9718,7 +9714,8 @@ class MainViewModel : ViewModel() {
             val apps = settingsRepository.loadFreezeSelectedApps()
             val tags = settingsRepository.getFreezeTags()
             val appTagMap = settingsRepository.getFreezeAppTagMap()
-            val backupData = FreezeBackupData(apps = apps, tags = tags, appTagMap = appTagMap)
+            val backupData =
+                com.sameerasw.essentials.domain.model.FreezeBackupData(apps = apps, tags = tags, appTagMap = appTagMap)
             val gson = com.google.gson.Gson()
             val json = gson.toJson(backupData)
             outputStream.write(json.toByteArray())
@@ -9752,17 +9749,19 @@ class MainViewModel : ViewModel() {
             var importedTags: List<com.sameerasw.essentials.domain.model.AppTag> = emptyList()
             var importedMap: Map<String, List<String>> = emptyMap()
 
-            // Gracefully handle legacy backup (JSON Array of AppSelection) vs new backup (FreezeBackupData object)
             if (json.trim().startsWith("[")) {
                 importedApps = gson.fromJson(json, Array<AppSelection>::class.java).toList()
             } else {
-                val backupData = gson.fromJson(json, FreezeBackupData::class.java)
+                val backupData = gson.fromJson(json, com.sameerasw.essentials.domain.model.FreezeBackupData::class.java)
                 if (backupData != null) {
                     importedApps = backupData.apps ?: emptyList()
                     importedTags = backupData.tags ?: emptyList()
                     importedMap = backupData.appTagMap ?: emptyMap()
                 }
             }
+            importedApps = importedApps.filter { !it.packageName.isNullOrBlank() }
+            importedTags = importedTags.filter { !it.id.isNullOrBlank() }
+            if (importedApps.isEmpty() && importedTags.isEmpty()) return false
 
             // Filter out non-installed apps
             val pm = context.packageManager
@@ -9917,9 +9916,14 @@ class MainViewModel : ViewModel() {
         isAodWallpaperUseAlbumArt.value = enabled
     }
 
-    fun setAodWallpaperShareLock(enabled: Boolean) {
-        settingsRepository.putBoolean(SettingsRepository.KEY_AOD_WALLPAPER_SHARE_LOCK, enabled)
-        isAodWallpaperShareLock.value = enabled
+    fun setAodWallpaperUseDailyLive(enabled: Boolean) {
+        settingsRepository.putBoolean(SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE, enabled)
+        isAodWallpaperUseDailyLive.value = enabled
+    }
+
+    fun setWallpaperAlbumArtLock(enabled: Boolean) {
+        settingsRepository.putBoolean(SettingsRepository.KEY_WALLPAPER_ALBUM_ART_LOCK, enabled)
+        isWallpaperAlbumArtLock.value = enabled
     }
 
     fun setAodWallpaperKeepOnMedia(enabled: Boolean) {
@@ -9940,6 +9944,23 @@ class MainViewModel : ViewModel() {
     fun setAodWallpaperExtendedAppIcon(enabled: Boolean) {
         settingsRepository.setAodWallpaperExtendedAppIcon(enabled)
         isAodWallpaperExtendedAppIcon.value = enabled
+    }
+
+    fun loadWallpaperMediaApps(context: Context): List<AppSelection> = settingsRepository.loadWallpaperMediaExcludedApps()
+
+    fun saveWallpaperMediaApps(
+        context: Context,
+        apps: List<AppSelection>,
+    ) {
+        settingsRepository.saveWallpaperMediaExcludedApps(apps)
+    }
+
+    fun updateWallpaperMediaAppEnabled(
+        context: Context,
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        settingsRepository.updateWallpaperMediaExcludedAppSelection(packageName, enabled)
     }
 
     fun loadAodWallpaperMediaApps(context: Context): List<AppSelection> = settingsRepository.loadAodWallpaperMediaExcludedApps()
@@ -10002,6 +10023,21 @@ class MainViewModel : ViewModel() {
     fun loadCurrentWallpaperBitmap(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (settingsRepository.getBoolean(SettingsRepository.KEY_AOD_WALLPAPER_USE_DAILY_LIVE, false) &&
+                    DailyWallpaperWorker.isDailyLiveWallpaperActive(context, settingsRepository)
+                ) {
+                    val bitmap =
+                        LiveWallpaperService.latestDailyImageFile(context)?.let {
+                            AppUtil.decodeSampledBitmapFromFile(it.absolutePath, reqWidth = 1440, reqHeight = 3200)
+                        }
+                    if (bitmap != null) {
+                        withContext(Dispatchers.Main) {
+                            currentWallpaperBitmap.value = bitmap
+                        }
+                        return@launch
+                    }
+                }
+
                 if (settingsRepository.hasAodWallpaperCustomImage()) {
                     val file = File(context.filesDir, "custom_aod_wallpaper.png")
                     if (file.exists()) {
@@ -10093,6 +10129,11 @@ class MainViewModel : ViewModel() {
     fun setScreenshotAutoCleanDays(days: Int) {
         settingsRepository.setScreenshotAutoCleanDays(days)
         screenshotAutoCleanDays.intValue = days
+    }
+
+    fun setFaceUnlockPillPosition(value: Int) {
+        settingsRepository.setFaceUnlockPillPosition(value)
+        faceUnlockPillPosition.intValue = value
     }
 
     fun setFaceUnlockAmbientThreshold(value: Float) {
@@ -10288,6 +10329,7 @@ class MainViewModel : ViewModel() {
         setOnboardingCompleted(false, context)
         // Reset tab to ESSENTIALS
         setDefaultTab(com.sameerasw.essentials.domain.DIYTabs.ESSENTIALS, context)
+        com.sameerasw.essentials.ui.state.WhatsNewState.setEnabled(context, true)
     }
 
     /**
@@ -10297,6 +10339,7 @@ class MainViewModel : ViewModel() {
      */
     fun resetUpdateNote(context: Context) {
         settingsRepository.putInt(SettingsRepository.KEY_WHATS_NEW_LAST_SHOWN_COUNTER, 0)
+        com.sameerasw.essentials.ui.state.WhatsNewState.setEnabled(context, true)
     }
 
     /**
@@ -10332,30 +10375,8 @@ class MainViewModel : ViewModel() {
         settingsRepository.savePrivateDnsPresets(current)
     }
 
-    private fun updateAddedQSTiles(context: Context) {
-        var tilesString = ""
-        try {
-            tilesString = Settings.Secure.getString(context.contentResolver, "sysui_qs_tiles") ?: ""
-        } catch (e: Exception) {
-            // sysui_qs_tiles is restricted on Android 14+ (API 34+) for apps targeting API 34+
-            e.printStackTrace()
-        }
-
-        if (tilesString.isBlank() && ShellUtils.hasPermission(context)) {
-            try {
-                tilesString = ShellUtils.runCommandWithOutput(context, "settings get secure sysui_qs_tiles", notifyOnError = false) ?: ""
-                if (tilesString == "null") tilesString = ""
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        val fromSecureSettings =
-            tilesString
-                .split(",")
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .toSet()
+    fun updateAddedQSTiles(context: Context) {
+        val fromSecureSettings = QsTileBackup.readSystemTiles(context).toSet()
 
         val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
         val fromPrefs =
@@ -10366,6 +10387,60 @@ class MainViewModel : ViewModel() {
                 .toSet()
 
         addedQSTiles.value = fromSecureSettings + fromPrefs
+        refreshPendingQsTiles(context)
+    }
+
+    fun refreshPendingQsTiles(context: Context) {
+        if (!::settingsRepository.isInitialized) return
+        val saved = settingsRepository.getPendingQsTiles()
+        if (saved.isEmpty()) {
+            pendingQsTiles.value = emptyMap()
+            return
+        }
+        val added = addedQSTiles.value + QsTileBackup.ownTilePositions(addedQSTiles.value.toList(), context.packageName).keys
+        val remaining = saved.filterKeys { it !in added }
+        if (remaining != saved) settingsRepository.savePendingQsTiles(remaining)
+
+        val unsupported =
+            if (isEnableUnsupportedFeatures.value) {
+                emptySet()
+            } else {
+                QSTileRegistry
+                    .getAllTiles(context)
+                    .filterNot { it.isSupported(context) }
+                    .map { it.serviceClass.name }
+                    .toSet()
+            }
+        pendingQsTiles.value = remaining.filterKeys { it !in unsupported }
+    }
+
+    fun dismissPendingQsTiles() {
+        settingsRepository.savePendingQsTiles(emptyMap())
+        pendingQsTiles.value = emptyMap()
+    }
+
+    suspend fun restorePendingQsTiles(context: Context) {
+        QsTileBackup.restoreWithShell(context, pendingQsTiles.value)
+        updateAddedQSTiles(context)
+        val remaining = QsTileBackup.inOrder(pendingQsTiles.value).mapNotNull { QsTileBackup.resolve(context, it) }
+        if (remaining.isEmpty()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(context, context.getString(R.string.qs_tile_requires_android_13), Toast.LENGTH_SHORT).show()
+            return
+        }
+        for (tile in remaining) {
+            val result = QsTileBackup.requestAdd(context, tile)
+            if (result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+            ) {
+                val className = tile.component.className
+                settingsRepository.putBoolean(className + QsTileBackup.ADDED_SUFFIX, true)
+                addedQSTiles.value += className
+                refreshPendingQsTiles(context)
+            } else if (result != android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) {
+                break
+            }
+        }
     }
 
     // Daily Wallpaper Support
@@ -10527,20 +10602,7 @@ class MainViewModel : ViewModel() {
             .enqueue(workRequest)
     }
 
-    private fun schedulePeriodicWallpaperCheck(context: Context) {
-        val workRequest =
-            androidx.work
-                .PeriodicWorkRequestBuilder<com.sameerasw.essentials.services.DailyWallpaperWorker>(
-                    24,
-                    java.util.concurrent.TimeUnit.HOURS,
-                ).build()
-
-        androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "daily_wallpaper_check_work",
-            androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
-            workRequest,
-        )
-    }
+    private fun schedulePeriodicWallpaperCheck(context: Context) = DailyWallpaperWorker.schedulePeriodic(context)
 
     private fun schedulePeriodicAppUpdateCheck(context: Context) {
         val constraints =
@@ -10565,12 +10627,16 @@ class MainViewModel : ViewModel() {
     }
 
     private fun cancelPeriodicWallpaperCheck(context: Context) {
-        androidx.work.WorkManager
-            .getInstance(context)
-            .cancelUniqueWork("daily_wallpaper_check_work")
-        androidx.work.WorkManager
-            .getInstance(context)
-            .cancelUniqueWork("daily_wallpaper_retry_work")
+        if (DailyWallpaperWorker.isDailyLiveSourceActive(context, settingsRepository)) return
+        DailyWallpaperWorker.cancel(context)
+    }
+
+    fun reloadDailyWallpaperAutoUpdateState() {
+        if (!::settingsRepository.isInitialized) return
+        isDailyWallpaperAutoUpdateEnabled.value =
+            settingsRepository.getBoolean(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE, false)
+        dailyWallpaperAutoUpdateTime.value =
+            settingsRepository.getString(SettingsRepository.KEY_DAILY_WALLPAPER_AUTO_UPDATE_TIME)
     }
 
     private fun updateDailyWallpaperAutoUpdateTime(enabled: Boolean) {
@@ -10831,6 +10897,42 @@ class MainViewModel : ViewModel() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    fun loadTextSnippets() {
+        if (::settingsRepository.isInitialized) {
+            isTextSnippetsEnabled.value = settingsRepository.isTextSnippetsEnabled()
+            snippetPrefix.value = settingsRepository.getSnippetPrefix()
+            textSnippets.value = settingsRepository.getTextSnippets()
+        }
+    }
+
+    fun setTextSnippetsEnabled(enabled: Boolean) {
+        isTextSnippetsEnabled.value = enabled
+        settingsRepository.setTextSnippetsEnabled(enabled)
+    }
+
+    fun setSnippetPrefix(prefix: String) {
+        snippetPrefix.value = prefix
+        settingsRepository.setSnippetPrefix(prefix)
+    }
+
+    fun saveSnippet(snippet: Snippet) {
+        val current = textSnippets.value.toMutableList()
+        val index = current.indexOfFirst { it.id == snippet.id }
+        if (index >= 0) {
+            current[index] = snippet
+        } else {
+            current.add(0, snippet)
+        }
+        textSnippets.value = current
+        settingsRepository.saveTextSnippets(current)
+    }
+
+    fun deleteSnippet(id: String) {
+        val updated = textSnippets.value.filter { it.id != id }
+        textSnippets.value = updated
+        settingsRepository.saveTextSnippets(updated)
     }
 
     companion object {

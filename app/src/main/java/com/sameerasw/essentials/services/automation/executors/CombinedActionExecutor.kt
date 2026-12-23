@@ -21,6 +21,11 @@ import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.location.LocationManager
+import android.net.Uri
+import androidx.core.location.LocationManagerCompat
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -33,13 +38,16 @@ import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.bridge.OverlaySwitch
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.HapticFeedbackType
 import com.sameerasw.essentials.domain.controller.CaffeinateController
 import com.sameerasw.essentials.domain.controller.HilightController
 import com.sameerasw.essentials.domain.controller.HotspotController
 import com.sameerasw.essentials.domain.controller.ZenModeController
+import com.sameerasw.essentials.domain.modes.ModeAutomation
 import com.sameerasw.essentials.domain.diy.Action
 import com.sameerasw.essentials.domain.model.DashConfig
 import com.sameerasw.essentials.domain.model.NotificationLightingStyle
@@ -141,6 +149,7 @@ object CombinedActionExecutor {
     suspend fun executeAll(
         context: Context,
         actions: List<Action>,
+        triggerNotificationKey: String? = null,
     ) {
         actions.forEachIndexed { index, action ->
             if (index > 0) delay(ACTION_SEQUENCE_GAP_MS)
@@ -151,7 +160,12 @@ object CombinedActionExecutor {
                 return@forEachIndexed
             }
             try {
-                execute(context, action, fromAutomation = true)
+                execute(
+                    context,
+                    action,
+                    fromAutomation = true,
+                    triggerNotificationKey = triggerNotificationKey,
+                )
             } catch (e: Exception) {
                 Log.e("CombinedActionExecutor", "Action ${action::class.simpleName} failed", e)
                 AutomationFailureNotifier.notifyFailure(context, action, e.message ?: e::class.java.simpleName)
@@ -165,6 +179,7 @@ object CombinedActionExecutor {
         context: Context,
         action: Action,
         fromAutomation: Boolean = false,
+        triggerNotificationKey: String? = null,
     ) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             when (action) {
@@ -173,6 +188,8 @@ object CombinedActionExecutor {
                 is Action.TurnOffCaffeinate -> CaffeinateController.cancelAll(context)
                 is Action.Wait -> delay(action.seconds * 1000L)
                 is Action.SendNotification -> AutomationNotificationPoster.post(context, action)
+                is Action.DismissTriggerNotification ->
+                    triggerNotificationKey?.let { NotificationListener.dismissNotification(it) }
                 is Action.TurnOffLowPower -> setLowPowerMode(context, false)
                 is Action.SetChargingMode ->
                     com.sameerasw.essentials.utils.battery.ChargingModeUtil
@@ -334,20 +351,14 @@ object CombinedActionExecutor {
                 }
 
                 is Action.SoundMode -> {
-                    val audioManager =
-                        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     val ringerMode =
                         when (action.mode) {
                             Action.SoundModeType.SOUND -> AudioManager.RINGER_MODE_NORMAL
                             Action.SoundModeType.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
                             Action.SoundModeType.SILENT -> AudioManager.RINGER_MODE_SILENT
                         }
-                    try {
-                        audioManager.ringerMode = ringerMode
-                        if (ringerMode == AudioManager.RINGER_MODE_VIBRATE) vibrateModeHaptic(context)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
+                    val applied = com.sameerasw.essentials.services.handlers.SoundModeHandler(context).setMode(ringerMode)
+                    if (applied == AudioManager.RINGER_MODE_VIBRATE) vibrateModeHaptic(context)
                 }
 
                 is Action.ScreenOff -> {
@@ -488,6 +499,11 @@ object CombinedActionExecutor {
                         .cycleNextMode()
                 }
 
+                is Action.ModeConditionChanged ->
+                    withContext(Dispatchers.IO) {
+                        ModeAutomation.onConditionChanged(context, action.modeId, action.conditionKey, action.active)
+                    }
+
                 is Action.SetMode -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                         try {
@@ -545,34 +561,22 @@ object CombinedActionExecutor {
 
                 is Action.ToggleMute -> {
                     val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                    if (nm.isNotificationPolicyAccessGranted) {
-                        try {
-                            am.ringerMode =
-                                if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) {
-                                    AudioManager.RINGER_MODE_NORMAL
-                                } else {
-                                    AudioManager.RINGER_MODE_SILENT
-                                }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
+                    com.sameerasw.essentials.services.handlers.SoundModeHandler(context).setMode(
+                        if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+                            AudioManager.RINGER_MODE_NORMAL
+                        } else {
+                            AudioManager.RINGER_MODE_SILENT
+                        },
+                    )
                 }
 
                 is Action.ToggleVibrate -> {
                     val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                    if (nm.isNotificationPolicyAccessGranted) {
-                        try {
-                            val enteringVibrate = am.ringerMode != AudioManager.RINGER_MODE_VIBRATE
-                            am.ringerMode =
-                                if (enteringVibrate) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
-                            if (enteringVibrate) vibrateModeHaptic(context)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
+                    val enteringVibrate = am.ringerMode != AudioManager.RINGER_MODE_VIBRATE
+                    com.sameerasw.essentials.services.handlers.SoundModeHandler(context).setMode(
+                        if (enteringVibrate) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL,
+                    )
+                    if (enteringVibrate) vibrateModeHaptic(context)
                 }
 
                 is Action.LikeCurrentSong -> {
@@ -593,6 +597,13 @@ object CombinedActionExecutor {
                 }
 
                 is Action.SplitScreen -> SplitScreenUtil.toggle(context)
+
+                is Action.ClearRecents ->
+                    ShellUtils.runCommand(
+                        context,
+                        "cmd statusbar wmshell-passthrough recents clearAll",
+                        context.getString(R.string.diy_action_clear_recents),
+                    )
 
                 is Action.EssentialSearch -> {
                     try {
@@ -619,6 +630,7 @@ object CombinedActionExecutor {
                 }
 
                 is Action.OpenActivity -> openActivity(context, action)
+                is Action.ExternalApp -> runExternalApp(context, action)
 
                 is Action.TurnOnHotspot -> setHotspotEnabled(context, true)
                 is Action.TurnOffHotspot -> setHotspotEnabled(context, false)
@@ -633,18 +645,18 @@ object CombinedActionExecutor {
                             Action.OverlayMode.ON -> true
                             Action.OverlayMode.TOGGLE -> !current
                         }
-                    resolve(action.duo, settings.isDuoEnabled())?.let(settings::setDuoEnabled)
-                    resolve(action.island, settings.isIslandEnabled())?.let(settings::setIslandEnabled)
+                    resolve(action.duo, OverlaySwitch.DUO.isOn(settings))?.let { OverlaySwitch.DUO.set(settings, it) }
+                    resolve(action.island, OverlaySwitch.ISLAND.isOn(settings))?.let { OverlaySwitch.ISLAND.set(settings, it) }
                     resolve(action.statusGlance, settings.isStatusGlanceEnabled())?.let(settings::setStatusGlanceEnabled)
                 }
                 is Action.TurnOffBackGesture -> withContext(Dispatchers.IO) { SettingsRepository(context).backGesture.turnOff() }
                 is Action.TurnOnBackGesture -> withContext(Dispatchers.IO) { SettingsRepository(context).backGesture.turnOn() }
-                is Action.TurnOnDuo -> SettingsRepository(context).setDuoEnabled(true)
-                is Action.TurnOffDuo -> SettingsRepository(context).setDuoEnabled(false)
-                is Action.ToggleDuo -> SettingsRepository(context).let { it.setDuoEnabled(!it.isDuoEnabled()) }
-                is Action.TurnOnIsland -> SettingsRepository(context).setIslandEnabled(true)
-                is Action.TurnOffIsland -> SettingsRepository(context).setIslandEnabled(false)
-                is Action.ToggleIsland -> SettingsRepository(context).let { it.setIslandEnabled(!it.isIslandEnabled()) }
+                is Action.TurnOnDuo -> OverlaySwitch.DUO.set(SettingsRepository(context), true)
+                is Action.TurnOffDuo -> OverlaySwitch.DUO.set(SettingsRepository(context), false)
+                is Action.ToggleDuo -> OverlaySwitch.DUO.toggle(SettingsRepository(context))
+                is Action.TurnOnIsland -> OverlaySwitch.ISLAND.set(SettingsRepository(context), true)
+                is Action.TurnOffIsland -> OverlaySwitch.ISLAND.set(SettingsRepository(context), false)
+                is Action.ToggleIsland -> OverlaySwitch.ISLAND.toggle(SettingsRepository(context))
                 is Action.TurnOnStatusGlance -> SettingsRepository(context).setStatusGlanceEnabled(true)
                 is Action.TurnOffStatusGlance -> SettingsRepository(context).setStatusGlanceEnabled(false)
                 is Action.ToggleStatusGlance -> SettingsRepository(context).let { it.setStatusGlanceEnabled(!it.isStatusGlanceEnabled()) }
@@ -773,7 +785,8 @@ object CombinedActionExecutor {
 
                     if (action.changeLockScreenClock) {
                         val key = "lock_screen_custom_clock_face"
-                        val value = "{\"clockId\":\"${action.lockScreenClockStyle}\"}"
+                        val clockId = action.lockScreenClockStyle.filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }
+                        val value = "{\"clockId\":\"$clockId\"}"
                         val success =
                             try {
                                 android.provider.Settings.Secure.putString(
@@ -785,7 +798,7 @@ object CombinedActionExecutor {
                                 false
                             }
                         if (!success) {
-                            val command = "settings put secure $key $value"
+                            val command = "settings put secure $key '$value'"
                             com.sameerasw.essentials.utils.ShellUtils
                                 .runCommand(context, command)
                         }
@@ -841,7 +854,7 @@ object CombinedActionExecutor {
                         val interfaceClassName =
                             if (useActivityTask) "android.app.IActivityTaskManager" else "android.app.IActivityManager"
 
-                        val binder = SystemServiceHelper.getSystemService(serviceName)
+                        val binder = requireNotNull(SystemServiceHelper.getSystemService(serviceName)) { "$serviceName service unavailable" }
                         val stubClass = Class.forName(stubClassName)
                         val interfaceClass = Class.forName(interfaceClassName)
 
@@ -941,6 +954,11 @@ object CombinedActionExecutor {
                             ).show()
                     }
                 }
+                is Action.TurnOnBluetooth -> setBluetoothEnabled(context, true)
+                is Action.TurnOffBluetooth -> setBluetoothEnabled(context, false)
+                is Action.ToggleBluetooth ->
+                    isBluetoothEnabled(context)?.let { setBluetoothEnabled(context, !it) }
+                        ?: showStateUnknown(context, R.string.diy_action_bluetooth_toggle)
                 is Action.TurnOnWifi -> setWifiEnabled(context, true)
                 is Action.TurnOffWifi -> setWifiEnabled(context, false)
                 is Action.ToggleWifi ->
@@ -951,6 +969,15 @@ object CombinedActionExecutor {
                 is Action.ToggleCellularData ->
                     isCellularDataEnabled(context)?.let { setCellularDataEnabled(context, !it) }
                         ?: showStateUnknown(context, R.string.diy_action_cellular_toggle)
+                is Action.TurnOnLocation -> setLocationEnabled(context, true)
+                is Action.TurnOffLocation -> setLocationEnabled(context, false)
+                is Action.ToggleLocation -> setLocationEnabled(context, !isLocationEnabled(context))
+                is Action.TurnOnDarkTheme -> setDarkTheme(context, true)
+                is Action.TurnOffDarkTheme -> setDarkTheme(context, false)
+                is Action.ToggleDarkTheme -> setDarkTheme(context, !isDarkTheme(context))
+                is Action.TurnOnShowTaps -> setShowTaps(context, true)
+                is Action.TurnOffShowTaps -> setShowTaps(context, false)
+                is Action.ToggleShowTaps -> setShowTaps(context, !isShowTaps(context))
                 is Action.TurnOnAutoBrightness -> setAutoBrightnessEnabled(context, true)
                 is Action.TurnOffAutoBrightness -> setAutoBrightnessEnabled(context, false)
                 is Action.ToggleAutoBrightness -> setAutoBrightnessEnabled(context, !isAutoBrightnessEnabled(context))
@@ -1022,10 +1049,9 @@ object CombinedActionExecutor {
                                     Action.SettingsTable.SECURE -> "secure"
                                     Action.SettingsTable.GLOBAL -> "global"
                                 }
-                            val safeValue = if (entry.value.contains(" ")) "\"${entry.value}\"" else entry.value
                             ShellUtils.runCommand(
                                 context,
-                                "settings put $tableArg ${entry.key} $safeValue",
+                                "settings put $tableArg ${ShellUtils.quoteArg(entry.key)} ${ShellUtils.quoteArg(entry.value)}",
                                 featureName = context.getString(action.title),
                             )
                         }
@@ -1048,7 +1074,7 @@ object CombinedActionExecutor {
         }
     }
 
-    private fun isHotspotEnabled(context: Context): Boolean =
+    internal fun isHotspotEnabled(context: Context): Boolean =
         try {
             val wifiManager =
                 context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -1124,7 +1150,7 @@ object CombinedActionExecutor {
         }
     }
 
-    private fun isWifiEnabled(context: Context): Boolean? =
+    internal fun isWifiEnabled(context: Context): Boolean? =
         try {
             val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             when (wifiManager.wifiState) {
@@ -1135,6 +1161,30 @@ object CombinedActionExecutor {
         } catch (_: Exception) {
             null
         }
+
+    internal fun isBluetoothEnabled(context: Context): Boolean? =
+        try {
+            val adapter = (context.applicationContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            when (adapter?.state) {
+                BluetoothAdapter.STATE_ON, BluetoothAdapter.STATE_TURNING_ON -> true
+                BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> false
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun setBluetoothEnabled(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        val state = if (enabled) "enable" else "disable"
+        ShellUtils.runCommand(
+            context,
+            "cmd bluetooth_manager $state || svc bluetooth $state",
+            featureName = context.getString(if (enabled) R.string.diy_action_bluetooth_on else R.string.diy_action_bluetooth_off),
+        )
+    }
 
     private fun setWifiEnabled(
         context: Context,
@@ -1149,7 +1199,7 @@ object CombinedActionExecutor {
     }
 
     @Suppress("MissingPermission")
-    private fun isCellularDataEnabled(context: Context): Boolean? =
+    internal fun isCellularDataEnabled(context: Context): Boolean? =
         try {
             (context.applicationContext.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).isDataEnabled
         } catch (_: Exception) {
@@ -1203,7 +1253,21 @@ object CombinedActionExecutor {
         )
     }
 
-    private fun isAutoBrightnessEnabled(context: Context): Boolean =
+    internal fun isLocationEnabled(context: Context): Boolean =
+        context.getSystemService(LocationManager::class.java)?.let { LocationManagerCompat.isLocationEnabled(it) } ?: false
+
+    private fun setLocationEnabled(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        ShellUtils.runCommand(
+            context,
+            "cmd location set-location-enabled $enabled",
+            featureName = context.getString(if (enabled) R.string.diy_action_location_on else R.string.diy_action_location_off),
+        )
+    }
+
+    internal fun isAutoBrightnessEnabled(context: Context): Boolean =
         android.provider.Settings.System.getInt(
             context.contentResolver,
             android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -1228,6 +1292,35 @@ object CombinedActionExecutor {
                 featureName = context.getString(if (enabled) R.string.diy_action_auto_brightness_on else R.string.diy_action_auto_brightness_off),
             )
         }
+    }
+
+    private fun isDarkTheme(context: Context): Boolean =
+        context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    private fun setDarkTheme(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        ShellUtils.runCommand(
+            context,
+            "cmd uimode night ${if (enabled) "yes" else "no"}",
+            featureName = context.getString(if (enabled) R.string.diy_action_dark_theme_on else R.string.diy_action_dark_theme_off),
+        )
+    }
+
+    internal fun isShowTaps(context: Context): Boolean =
+        Settings.System.getInt(context.contentResolver, "show_touches", 0) == 1
+
+    private fun setShowTaps(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        ShellUtils.runCommand(
+            context,
+            "settings put system show_touches ${if (enabled) 1 else 0}",
+            featureName = context.getString(if (enabled) R.string.diy_action_show_taps_on else R.string.diy_action_show_taps_off),
+        )
     }
 
     private fun openNowPlayingApp(context: Context) {
@@ -1260,11 +1353,63 @@ object CombinedActionExecutor {
         }
     }
 
+    private fun runExternalApp(
+        context: Context,
+        action: Action.ExternalApp,
+    ) {
+        if (!action.isSet) return
+        try {
+            if (action.mode == Action.ExternalAppMode.BROADCAST) {
+                context.sendBroadcast(broadcastIntent(action))
+            } else {
+                val intent = Intent.parseUri(action.intentUri, Intent.URI_INTENT_SCHEME)
+                intent.selector = null
+                intent.flags =
+                    intent.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION).inv() or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                context.startActivity(intent)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun broadcastIntent(action: Action.ExternalApp): Intent {
+        val intent = Intent(action.broadcastAction).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        val packageName = action.packageName
+        val className = action.className
+        when {
+            packageName.isBlank() -> {}
+            className.isBlank() -> intent.setPackage(packageName)
+            else -> intent.setClassName(packageName, if (className.startsWith(".")) packageName + className else className)
+        }
+        if (action.data.isNotBlank() || action.mimeType.isNotBlank()) {
+            intent.setDataAndType(
+                action.data.takeIf { it.isNotBlank() }?.toUri(),
+                action.mimeType.takeIf { it.isNotBlank() },
+            )
+        }
+        if (action.category.isNotBlank()) intent.addCategory(action.category)
+        action.extras.filter { it.key.isNotBlank() }.forEach { extra ->
+            when (val value = extra.typedValue) {
+                is String -> intent.putExtra(extra.key, value)
+                is Boolean -> intent.putExtra(extra.key, value)
+                is Int -> intent.putExtra(extra.key, value)
+                is Long -> intent.putExtra(extra.key, value)
+                is Float -> intent.putExtra(extra.key, value)
+                is Uri -> intent.putExtra(extra.key, value)
+            }
+        }
+        return intent
+    }
+
     private fun openActivity(
         context: Context,
         action: Action.OpenActivity,
     ) {
-        if (action.packageName.isBlank() || action.className.isBlank()) return
+        val identifier = Regex("[A-Za-z0-9_.$]+")
+        if (!identifier.matches(action.packageName) || !identifier.matches(action.className)) return
         val component = ComponentName(action.packageName, action.className)
         // Single quotes keep the shell from expanding the $ in nested class names
         val startCommand = "am start -n '${component.flattenToShortString()}'"

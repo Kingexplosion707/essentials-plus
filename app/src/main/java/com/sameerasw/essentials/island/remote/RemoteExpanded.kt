@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -66,6 +68,25 @@ fun RemoteExpanded(
     }
     val widthPx = with(density) { width.roundToPx() }
     val heightPx = heightPxResolved
+    val live = rememberSurfaceLive(scope)
+    val showLive = live && session.hasSurface
+    val cornerPx = with(density) { scope.spec.expandedCorner.toPx() }
+    val interactive by rememberUpdatedState(live)
+    RemoteSurfaceBox(
+        session = session,
+        widthPx = widthPx,
+        heightPx = heightPx,
+        cornerPx = cornerPx,
+        showLive = showLive,
+        snapshot = snapshot,
+        modifier = size.pointerInput(session) {
+            detectTapGestures { if (interactive) session.tap(it.x, it.y) }
+        },
+    )
+}
+
+@Composable
+internal fun rememberSurfaceLive(scope: IslandExpandedScope): Boolean {
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(scope.current) {
         if (scope.current) {
@@ -77,24 +98,39 @@ fun RemoteExpanded(
     }
     val collapse = LocalIslandCollapse.current
     val paused = LocalRemotePaused.current
-    val dragging by remember { derivedStateOf { collapse() > 0.02f || paused() } }
-    val showLive = revealed && !dragging && session.hasSurface
+    val dragging by remember(collapse, paused) { derivedStateOf { collapse() > 0.02f || paused() } }
+    return revealed && !dragging
+}
+
+@RequiresApi(Build.VERSION_CODES.R)
+@Composable
+internal fun RemoteSurfaceBox(
+    session: RemoteSurfaceSession,
+    widthPx: Int,
+    heightPx: Int,
+    cornerPx: Float,
+    showLive: Boolean,
+    snapshot: ImageBitmap?,
+    modifier: Modifier = Modifier,
+    aboveHost: Boolean = false,
+    holdSnapshot: Boolean = false,
+) {
     val fade by animateFloatAsState(if (showLive) 1f else 0f, if (showLive) motionTween(160) else snap(), label = "remoteFade")
-    val cornerPx = with(density) { scope.spec.expandedCorner.toPx() }
     val current = remember { intArrayOf(0, 0) }
     val corner = remember { floatArrayOf(0f) }
-    val interactive by rememberUpdatedState(revealed && !dragging)
-    Box(
-        size.pointerInput(session) {
-            detectTapGestures { if (interactive) session.tap(it.x, it.y) }
-        },
-    ) {
+    Box(modifier) {
     snapshot?.let {
         Image(
             bitmap = it,
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().graphicsLayer {
+                alpha = when {
+                    holdSnapshot -> if (fade < 1f) 1f else 0f
+                    aboveHost -> 1f - fade
+                    else -> 1f
+                }
+            },
         )
     }
     AndroidView(

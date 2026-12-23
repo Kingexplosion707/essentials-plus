@@ -9,6 +9,11 @@
 
 package com.sameerasw.essentials.ui.core.cards
 
+import com.sameerasw.essentials.R
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Row
+import android.widget.Toast
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +43,8 @@ import com.sameerasw.essentials.translation.TranslationManager
 import com.sameerasw.essentials.translation.ui.TranslationBottomSheet
 import com.sameerasw.essentials.ui.components.menus.LocalDropdownMenuDismiss
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenu
+import com.sameerasw.essentials.ui.modifiers.CopyLinkMenuItem
+import com.sameerasw.essentials.ui.modifiers.rememberCopyLinkAction
 import com.sameerasw.essentials.utils.HapticUtil
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -52,6 +58,7 @@ fun ConfigPickerItem(
     isEnabled: Boolean = true,
     onDisabledClick: (() -> Unit)? = null,
     options: List<Any> = emptyList(),
+    infoText: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val view = LocalView.current
@@ -59,12 +66,15 @@ fun ConfigPickerItem(
     val isTranslationModeActive by TranslationManager.isTranslationModeEnabled
 
     var isMenuExpanded by remember { mutableStateOf(false) }
+    var isLongPressMenu by remember { mutableStateOf(false) }
     var translationSheetKey by remember { mutableStateOf<String?>(null) }
+    val copyLinkAction = rememberCopyLinkAction(modifier)
 
     val onLongClickAction: (() -> Unit)? =
-        if (isTranslationModeActive) {
+        if (isTranslationModeActive || copyLinkAction != null) {
             {
                 HapticUtil.performVirtualKeyHaptic(view)
+                isLongPressMenu = true
                 isMenuExpanded = true
             }
         } else {
@@ -75,6 +85,7 @@ fun ConfigPickerItem(
         onClick = {
             if (isEnabled) {
                 HapticUtil.performVirtualKeyHaptic(view)
+                isLongPressMenu = false
                 isMenuExpanded = true
             } else if (onDisabledClick != null) {
                 HapticUtil.performVirtualKeyHaptic(view)
@@ -116,11 +127,29 @@ fun ConfigPickerItem(
                 null
             },
         trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (infoText != null) {
+                IconButton(
+                    onClick = {
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        Toast.makeText(context, infoText, Toast.LENGTH_LONG).show()
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.rounded_info_24),
+                        contentDescription = infoText,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Box {
                 Surface(
                     onClick = {
                         if (isEnabled) {
                             HapticUtil.performVirtualKeyHaptic(view)
+                            isLongPressMenu = false
                             isMenuExpanded = true
                         }
                     },
@@ -138,7 +167,10 @@ fun ConfigPickerItem(
 
                 SegmentedDropdownMenu(
                     expanded = isMenuExpanded,
-                    onDismissRequest = { isMenuExpanded = false },
+                    onDismissRequest = {
+                        isMenuExpanded = false
+                        isLongPressMenu = false
+                    },
                 ) {
                     if (isTranslationModeActive) {
                         com.sameerasw.essentials.translation.ui.TranslationMenuItems(
@@ -152,6 +184,13 @@ fun ConfigPickerItem(
                         )
                     }
 
+                    if (isLongPressMenu && copyLinkAction != null) {
+                        CopyLinkMenuItem {
+                            isMenuExpanded = false
+                            copyLinkAction()
+                        }
+                    }
+
                     CompositionLocalProvider(
                         LocalDropdownMenuDismiss provides { isMenuExpanded = false },
                     ) {
@@ -159,11 +198,10 @@ fun ConfigPickerItem(
                     }
                 }
             }
+            }
         },
         colors =
-            ListItemDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceBright,
-            ),
+            cardListItemColors(),
         content = {
             Text(
                 text = title,

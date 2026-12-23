@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.ui.activities
 
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetHost
@@ -48,7 +49,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -249,7 +249,11 @@ class WidgetStackConfigureActivity : ComponentActivity() {
         StackHost.contents.remove(widgetId)
         StackHost.rawContents.remove(widgetId)
         StackHost.unsupported.remove(widgetId)
-        updateConfig(config.copy(hostedWidgetIds = config.hostedWidgetIds - widgetId))
+        updateConfig(
+            config
+                .withNaturalSize(widgetId, false)
+                .copy(hostedWidgetIds = config.hostedWidgetIds - widgetId),
+        )
     }
 
     private fun moveWidget(
@@ -338,7 +342,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                                     colors = ButtonDefaults.filledTonalButtonColors(),
                                 ) { TranslatableText(R.string.widget_stack_grant) }
                             },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                            colors = cardListItemColors(),
                         )
                     }
                 }
@@ -349,8 +353,13 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                         HostedWidgetRow(
                             widgetId = widgetId,
                             isUnsupported = widgetId in unsupported,
+                            isNaturalSize = config.isNaturalSize(widgetId),
                             canMoveUp = index > 0,
                             canMoveDown = index < config.hostedWidgetIds.lastIndex,
+                            onToggleSize = {
+                                HapticUtil.performUIHaptic(view)
+                                updateConfig(config.withNaturalSize(widgetId, !config.isNaturalSize(widgetId)))
+                            },
                             onMove = { delta ->
                                 HapticUtil.performUIHaptic(view)
                                 moveWidget(index, delta)
@@ -383,7 +392,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                             } else {
                                 null
                             },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                        colors = cardListItemColors(),
                     )
                 }
 
@@ -408,7 +417,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                                     colors = ButtonDefaults.filledTonalButtonColors(),
                                 ) { TranslatableText(R.string.widget_stack_grant) }
                             },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                            colors = cardListItemColors(),
                         )
                     }
                     if (config.smart && !calendarAccess) {
@@ -424,7 +433,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                                     colors = ButtonDefaults.filledTonalButtonColors(),
                                 ) { TranslatableText(R.string.widget_stack_grant) }
                             },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                            colors = cardListItemColors(),
                         )
                     }
                 }
@@ -455,7 +464,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                                 }
                             }
                         },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                        colors = cardListItemColors(),
                     )
                 }
 
@@ -483,7 +492,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                             } else {
                                 null
                             },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+                        colors = cardListItemColors(),
                     )
                 }
 
@@ -522,8 +531,10 @@ class WidgetStackConfigureActivity : ComponentActivity() {
     private fun HostedWidgetRow(
         widgetId: Int,
         isUnsupported: Boolean,
+        isNaturalSize: Boolean,
         canMoveUp: Boolean,
         canMoveDown: Boolean,
+        onToggleSize: () -> Unit,
         onMove: (Int) -> Unit,
         onRemove: () -> Unit,
     ) {
@@ -567,6 +578,28 @@ class WidgetStackConfigureActivity : ComponentActivity() {
             },
             trailingContent = {
                 Row {
+                    if (!isUnsupported) {
+                        IconButton(onClick = onToggleSize) {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (isNaturalSize) {
+                                            R.drawable.rounded_crop_portrait_24
+                                        } else {
+                                            R.drawable.rounded_fullscreen_portrait_24
+                                        },
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (isNaturalSize) {
+                                            R.string.widget_stack_size_natural
+                                        } else {
+                                            R.string.widget_stack_size_fill
+                                        },
+                                    ),
+                            )
+                        }
+                    }
                     IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_keyboard_arrow_up_24),
@@ -587,7 +620,7 @@ class WidgetStackConfigureActivity : ComponentActivity() {
                     }
                 }
             },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+            colors = cardListItemColors(),
         )
     }
 
