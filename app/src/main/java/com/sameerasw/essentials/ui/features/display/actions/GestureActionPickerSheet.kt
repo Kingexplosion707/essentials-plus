@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -48,12 +46,16 @@ import com.sameerasw.essentials.ui.core.sheets.SoundModeSettingsSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetModeSettingsSheet
 import com.sameerasw.essentials.ui.features.apps.sheets.KeyboardSelectionSheet
 import com.sameerasw.essentials.ui.features.audio.sheets.SetVolumeSettingsSheet
+import com.sameerasw.essentials.ui.features.automation.components.ActionPickerHeader
+import com.sameerasw.essentials.ui.features.automation.components.copyAction
+import com.sameerasw.essentials.ui.features.automation.sheets.ExternalAppSettingsSheet
 import com.sameerasw.essentials.ui.features.system.LikeSongSettingsSheet
 import com.sameerasw.essentials.ui.features.system.RemapActionItem
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.utils.ShellUtils
 import com.sameerasw.essentials.viewmodels.MainViewModel
+import androidx.compose.foundation.rememberScrollState
 
 @Composable
 fun GestureActionPickerSheet(
@@ -76,6 +78,7 @@ fun GestureActionPickerSheet(
     var showSometimesEssentialsSettings by remember { mutableStateOf(false) }
     var showFreezeTagSettings by remember { mutableStateOf(false) }
     var showOpenAppSettings by remember { mutableStateOf(false) }
+    var showExternalAppSettings by remember { mutableStateOf(false) }
     var showOpenActivitySettings by remember { mutableStateOf(false) }
     var showFreezeAppsSettings by remember { mutableStateOf(false) }
     var temporarySelectedAppsForAction by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -91,8 +94,8 @@ fun GestureActionPickerSheet(
     val anyOpen = showPicker || showFlashlightOptions || showLikeSongOptions.value || showDimSettings ||
         showScreenOffSettings || showDeviceEffectsSettings || showSoundModeSettings || showSetModeSettings ||
         showSometimesEssentialsSettings || showFreezeTagSettings || showOpenAppSettings ||
-        showFreezeAppsSettings || showSetKeyboardSheet || showCustomSettingsSettings ||
-        showSetVolumeSettings || showPermissionSheet
+        showOpenActivitySettings || showHilightSettings || showFreezeAppsSettings || showSetKeyboardSheet || showCustomSettingsSettings ||
+        showSetVolumeSettings || showExternalAppSettings || showPermissionSheet
     LaunchedEffect(anyOpen) {
         if (!anyOpen) onPickerClosed()
     }
@@ -125,20 +128,34 @@ fun GestureActionPickerSheet(
     if (showPicker) {
         EssentialsBottomSheet(
             onDismissRequest = { showPicker = false },
+            scrollState = rememberScrollState(),
         ) {
             Column(
                 modifier = Modifier
                     .padding(16.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TranslatableText(
-                    stringResId = R.string.duo_action_pick_title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                ActionPickerHeader(
+                    categories = remember { ActionRegistry.getCategories() },
+                    onPaste = { action ->
+                        showPicker = false
+                        onActionSelected(action)
+                        val missing = getMissingPermissionsHelper(action)
+                        if (missing.isNotEmpty()) {
+                            permissionKeysToShow = missing
+                            permissionFeatureTitle = action.title
+                            showPermissionSheet = true
+                        }
+                    },
+                ) {
+                    TranslatableText(
+                        stringResId = R.string.duo_action_pick_title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
 
                 RoundedCardContainer(spacing = 2.dp) {
                     RemapActionItem(
@@ -180,6 +197,10 @@ fun GestureActionPickerSheet(
                             val isSelected =
                                 currentAction != null && currentAction::class == resolvedAction::class
                             val missing = getMissingPermissionsHelper(resolvedAction)
+                            val needsTarget =
+                                (resolvedAction is Action.OpenActivity && resolvedAction.className.isBlank()) ||
+                                    (resolvedAction is Action.OpenApp && resolvedAction.packageName.isBlank()) ||
+                                    (resolvedAction is Action.ExternalApp && !resolvedAction.isSet)
 
                             fun showMissingPermissionSheet() {
                                 permissionKeysToShow = missing
@@ -195,11 +216,25 @@ fun GestureActionPickerSheet(
                                     resolvedAction is Action.ToggleFlashlight ||
                                     resolvedAction is Action.LikeCurrentSong,
                                 onClick = {
-                                    onActionSelected(resolvedAction)
                                     showPicker = false
+                                    if (needsTarget && missing.isEmpty()) {
+                                        configAction = resolvedAction
+                                        when (resolvedAction) {
+                                            is Action.OpenActivity -> showOpenActivitySettings = true
+                                            is Action.ExternalApp -> showExternalAppSettings = true
+                                            else -> showOpenAppSettings = true
+                                        }
+                                        return@RemapActionItem
+                                    }
+                                    onActionSelected(resolvedAction)
                                     if (missing.isNotEmpty()) {
                                         showMissingPermissionSheet()
                                     }
+                                },
+                                onCopyClick = { copyAction(context, resolvedAction) },
+                                onRemoveClick = {
+                                    showPicker = false
+                                    onActionSelected(null)
                                 },
                                 onSettingsClick = {
                                     showPicker = false
@@ -225,6 +260,7 @@ fun GestureActionPickerSheet(
                                         is Action.SetMode -> showSetModeSettings = true
                                         is Action.SometimesEssentials -> showSometimesEssentialsSettings = true
                                         is Action.FreezeTag -> showFreezeTagSettings = true
+                                        is Action.ExternalApp -> showExternalAppSettings = true
                                         is Action.OpenApp -> showOpenAppSettings = true
                                         is Action.OpenActivity -> showOpenActivitySettings = true
                                         is Action.FreezeApps -> {
@@ -418,6 +454,18 @@ fun GestureActionPickerSheet(
             onDismiss = { showFreezeTagSettings = false },
             onSave = { newAction ->
                 showFreezeTagSettings = false
+                onActionSelected(newAction)
+                configAction = null
+            },
+        )
+    }
+
+    if (showExternalAppSettings && configAction is Action.ExternalApp) {
+        ExternalAppSettingsSheet(
+            initialAction = configAction as Action.ExternalApp,
+            onDismiss = { showExternalAppSettings = false },
+            onSave = { newAction ->
+                showExternalAppSettings = false
                 onActionSelected(newAction)
                 configAction = null
             },

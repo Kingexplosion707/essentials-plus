@@ -1,5 +1,6 @@
 package com.sameerasw.essentials.ui.features.display
 
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
@@ -25,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,7 +79,6 @@ import com.sameerasw.essentials.ui.features.display.sheets.IslandAlarmOptionsBot
 import com.sameerasw.essentials.ui.features.display.sheets.IslandAppOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.IslandBatteryOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.IslandBorderOutlineOptionsBottomSheet
-import com.sameerasw.essentials.ui.features.display.sheets.IslandBriefOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.IslandCaffeinateOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.IslandCallOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.IslandDevicesBatteryBottomSheet
@@ -94,6 +93,7 @@ import com.sameerasw.essentials.ui.features.display.sheets.IslandTimeOptionsBott
 import com.sameerasw.essentials.ui.features.display.sheets.IslandTimerOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.StatusGlanceCalendarOptionsBottomSheet
 import com.sameerasw.essentials.ui.features.display.sheets.rememberIslandShowsWhileLocked
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
@@ -150,32 +150,28 @@ fun IslandInteractionsSettingsUI(
             spacing = 2.dp,
             cornerRadius = 24.dp,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall)
-                    .padding(top = 12.dp)
-                    .highlight(highlightSetting == "island_dismiss_direction"),
-            ) {
-                TranslatableText(
-                    stringResId = R.string.island_dismiss_direction_title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                val horizontalLabel = stringResource(R.string.island_dismiss_direction_horizontal)
-                val downLabel = stringResource(R.string.island_dismiss_direction_down)
-                SegmentedPicker(
-                    items = listOf(SettingsRepository.ISLAND_DISMISS_HORIZONTAL, SettingsRepository.ISLAND_DISMISS_DOWN),
-                    selectedItem = dismissDirection,
-                    onItemSelected = {
-                        dismissDirection = it
-                        previewSettings.setIslandDismissDirection(it)
-                    },
-                    labelProvider = { if (it == SettingsRepository.ISLAND_DISMISS_DOWN) downLabel else horizontalLabel },
-                    title = R.string.island_dismiss_direction_title,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            CopyLinkHost(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall).padding(top = 12.dp).highlight("island_dismiss_direction", highlightSetting)) {
+                Column() {
+                    TranslatableText(
+                        stringResId = R.string.island_dismiss_direction_title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    val horizontalLabel = stringResource(R.string.island_dismiss_direction_horizontal)
+                    val downLabel = stringResource(R.string.island_dismiss_direction_down)
+                    SegmentedPicker(
+                        items = listOf(SettingsRepository.ISLAND_DISMISS_HORIZONTAL, SettingsRepository.ISLAND_DISMISS_DOWN),
+                        selectedItem = dismissDirection,
+                        onItemSelected = {
+                            dismissDirection = it
+                            previewSettings.setIslandDismissDirection(it)
+                        },
+                        labelProvider = { if (it == SettingsRepository.ISLAND_DISMISS_DOWN) downLabel else horizontalLabel },
+                        title = R.string.island_dismiss_direction_title,
+                        modifier = Modifier.fillMaxWidth().highlight("island_dismiss_direction_down_picker", highlightSetting),
+                    )
+                }
             }
 
             IconToggleItem(
@@ -186,7 +182,7 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setIslandTapToOpenExpanded(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_tap_to_open_expanded"),
+                modifier = Modifier.highlight("island_tap_to_open_expanded", highlightSetting),
             )
 
             IconToggleItem(
@@ -197,8 +193,36 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setIslandDismissOnOutside(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_dismiss_on_outside"),
+                modifier = Modifier.highlight("island_dismiss_on_outside", highlightSetting),
             )
+
+            IconToggleItem(
+                iconRes = R.drawable.rounded_lightbulb_24,
+                title = stringResource(R.string.island_gesture_hints_title),
+                isChecked = viewModel.isIslandGestureHints.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setIslandGestureHints(checked)
+                },
+                modifier = Modifier.highlight("island_gesture_hints", highlightSetting),
+            )
+
+            AnimatedVisibility(
+                visible = viewModel.isIslandKeepInFullscreen.value,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_do_not_touch_24,
+                    title = stringResource(R.string.disable_interactions_in_full_screen_title),
+                    isChecked = viewModel.isIslandDisableInteractionsInFullscreen.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setIslandDisableInteractionsInFullscreen(checked)
+                    },
+                    modifier = Modifier.highlight("island_disable_interactions_in_fullscreen", highlightSetting),
+                )
+            }
         }
 
         TranslatableText(
@@ -227,7 +251,7 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     pickingGesture = "long_press"
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_long_press_action"),
+                modifier = Modifier.highlight("island_long_press_action", highlightSetting),
             )
 
             IconToggleItem(
@@ -238,7 +262,7 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setIslandLikeWhilePlayingEnabled(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_like_while_playing"),
+                modifier = Modifier.highlight("island_like_while_playing", highlightSetting),
             )
         }
 
@@ -255,7 +279,7 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     showSlideModeSheet = true
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_slide_mode"),
+                modifier = Modifier.highlight("island_slide_mode", highlightSetting),
             )
 
             IconToggleItem(
@@ -267,7 +291,7 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setIslandSlideTrackEnabled(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_slide_track"),
+                modifier = Modifier.highlight("island_slide_track", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -290,7 +314,7 @@ fun IslandInteractionsSettingsUI(
                                 if (checked) listOf("SHIZUKU") else listOf("NOTIFICATION_POLICY")
                         }
                     },
-                    modifier = Modifier.highlight(highlightSetting == "island_slide_sound_mode_shizuku"),
+                    modifier = Modifier.highlight("island_slide_sound_mode_shizuku", highlightSetting),
                 )
             }
 
@@ -307,7 +331,7 @@ fun IslandInteractionsSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setIslandSlideInvertDirection(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "island_slide_invert_direction"),
+                    modifier = Modifier.highlight("island_slide_invert_direction", highlightSetting),
                 )
             }
         }
@@ -317,6 +341,27 @@ fun IslandInteractionsSettingsUI(
             cornerRadius = 24.dp,
         ) {
             IconToggleItem(
+                iconRes = R.drawable.rounded_pinch_24,
+                title = stringResource(R.string.island_dismissible_title),
+                isChecked = viewModel.isIslandDismissible.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setIslandDismissible(checked)
+                },
+                modifier = Modifier.highlight("island_dismissible", highlightSetting),
+            )
+            IconToggleItem(
+                iconRes = R.drawable.rounded_touch_app_24,
+                title = stringResource(R.string.island_swipe_switch_bubbles_title),
+                isChecked = viewModel.isIslandSwipeSwitchBubbles.value,
+                enabled = viewModel.isIslandSecondaryBubble.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    viewModel.setIslandSwipeSwitchBubbles(checked)
+                },
+                modifier = Modifier.highlight("island_swipe_switch_bubbles", highlightSetting),
+            )
+            IconToggleItem(
                 iconRes = R.drawable.rounded_touch_app_24,
                 title = stringResource(R.string.island_always_gestures_title),
                 description = stringResource(R.string.island_always_gestures_desc),
@@ -325,8 +370,24 @@ fun IslandInteractionsSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     viewModel.setIslandAlwaysGestures(checked)
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_always_gestures"),
+                modifier = Modifier.highlight("island_always_gestures", highlightSetting),
             )
+            AnimatedVisibility(
+                visible = viewModel.isIslandAlwaysGestures.value,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_stay_primary_portrait_24,
+                    title = stringResource(R.string.island_always_gestures_portrait_only_title),
+                    isChecked = viewModel.isIslandAlwaysGesturesPortraitOnly.value,
+                    onCheckedChange = { checked ->
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.setIslandAlwaysGesturesPortraitOnly(checked)
+                    },
+                    modifier = Modifier.whatsNewSetting("island_always_gestures_portrait_only"),
+                )
+            }
         }
 
         AnimatedVisibility(

@@ -119,23 +119,20 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import com.sameerasw.essentials.FeatureSettingsActivity
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.model.NotificationApp
 import com.sameerasw.essentials.domain.model.PixelSearchResultItem
-import com.sameerasw.essentials.domain.registry.FeatureRegistry
 import com.sameerasw.essentials.domain.registry.QSTileInfo
 import com.sameerasw.essentials.domain.registry.QSTileRegistry
 import com.sameerasw.essentials.domain.registry.SearchRegistry
-import com.sameerasw.essentials.ui.activities.PixelSearchbarSettingsActivity
 import com.sameerasw.essentials.ui.activities.WallpaperActivity
-import com.sameerasw.essentials.ui.activities.YourAndroidActivity
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
 import com.sameerasw.essentials.ui.core.cards.FeatureCard
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.features.tiles.QSTilesSearchResultCard
 import com.sameerasw.essentials.ui.modifiers.BlurDirection
+import com.sameerasw.essentials.ui.navigation.Destinations
 import com.sameerasw.essentials.ui.modifiers.progressiveBlur
 import com.sameerasw.essentials.ui.theme.EssentialsTheme
 import com.sameerasw.essentials.ui.core.sheets.PixelSearchFileActionSheet
@@ -147,6 +144,7 @@ import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUtils
 import com.sameerasw.essentials.utils.ShortcutUtil
 import com.sameerasw.essentials.utils.WindowingUtils
+import com.sameerasw.essentials.utils.startActivityOrToast
 import com.sameerasw.essentials.viewmodels.MainViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -596,7 +594,7 @@ fun PixelSearchResultsScreen(
             hasContacts -> {
                 contactResults.first().phoneNumber?.let {
                     val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))
-                    context.startActivity(dialIntent)
+                    context.startActivityOrToast(dialIntent)
                     onFinish()
                 } ?: run {
                     if (query.isNotBlank()) launchWebSearch(context, query, isBubblesWebEnabled, searchEngine)
@@ -617,13 +615,7 @@ fun PixelSearchResultsScreen(
             }
             hasEssentials -> {
                 val setting = settingResults.first().searchableItem
-                val intent = Intent(context, FeatureSettingsActivity::class.java).apply {
-                    putExtra("feature", setting.featureKey)
-                    setting.targetSettingHighlightKey?.let {
-                        putExtra("highlight_setting", it)
-                    }
-                }
-                context.startActivity(intent)
+                context.startActivity(Destinations.featureIntent(context, setting.featureKey, setting.targetSettingHighlightKey))
                 onFinish()
             }
             hasShortcuts -> {
@@ -868,7 +860,7 @@ fun PixelSearchResultsScreen(
                                         HapticUtil.performVirtualKeyHaptic(view)
                                         contact.phoneNumber?.let {
                                             val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))
-                                            context.startActivity(dialIntent)
+                                            context.startActivityOrToast(dialIntent)
                                             onFinish()
                                         }
                                     },
@@ -888,13 +880,13 @@ fun PixelSearchResultsScreen(
                                                 modifier = Modifier
                                                     .size(40.dp)
                                                     .clip(CircleShape)
-                                                    .background(ColorUtil.getPastelColorFor(contact.name)),
+                                                    .background(ColorUtil.iconContainerColor(contact.name)),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(
                                                     text = contact.name.take(1).uppercase(),
                                                     style = MaterialTheme.typography.titleMedium,
-                                                    color = ColorUtil.getVibrantColorFor(contact.name),
+                                                    color = ColorUtil.iconTintColor(contact.name),
                                                 )
                                             }
                                         }
@@ -914,7 +906,7 @@ fun PixelSearchResultsScreen(
                                                 IconButton(onClick = {
                                                     HapticUtil.performVirtualKeyHaptic(view)
                                                     val callIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num"))
-                                                    context.startActivity(callIntent)
+                                                    context.startActivityOrToast(callIntent)
                                                     onFinish()
                                                 }) {
                                                     Icon(
@@ -927,7 +919,7 @@ fun PixelSearchResultsScreen(
                                                 IconButton(onClick = {
                                                     HapticUtil.performVirtualKeyHaptic(view)
                                                     val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$num"))
-                                                    context.startActivity(smsIntent)
+                                                    context.startActivityOrToast(smsIntent)
                                                     onFinish()
                                                 }) {
                                                     Icon(
@@ -1109,13 +1101,13 @@ fun PixelSearchResultsScreen(
                                             modifier = Modifier
                                                 .size(40.dp)
                                                 .clip(CircleShape)
-                                                .background(ColorUtil.getPastelColorFor(file.displayName)),
+                                                .background(ColorUtil.iconContainerColor(file.displayName)),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 painter = painterResource(file.iconRes),
                                                 contentDescription = null,
-                                                tint = ColorUtil.getVibrantColorFor(file.displayName),
+                                                tint = ColorUtil.iconTintColor(file.displayName),
                                                 modifier = Modifier.size(22.dp),
                                             )
                                         }
@@ -1210,43 +1202,7 @@ fun PixelSearchResultsScreen(
                                         onToggle = {},
                                         onClick = {
                                             HapticUtil.performVirtualKeyHaptic(view)
-                                            val feature = FeatureRegistry.ALL_FEATURES.find { it.id == setting.featureKey }
-                                            val targetFeatureKey =
-                                                if (feature?.searchTargetFeatureId != null) {
-                                                    feature.searchTargetFeatureId
-                                                } else if (feature != null && !feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                                    feature.parentFeatureId
-                                                } else {
-                                                    setting.featureKey
-                                                }
-                                            val highlightKey =
-                                                if (feature != null && !feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                                    feature.id
-                                                } else {
-                                                    setting.targetSettingHighlightKey
-                                                }
-
-                                            val intent =
-                                                if (targetFeatureKey == "Pixel Searchbar") {
-                                                    Intent(context, PixelSearchbarSettingsActivity::class.java)
-                                                } else if (targetFeatureKey == "LiveWallpaper" || targetFeatureKey == "Daily Wallpaper") {
-                                                    Intent(context, WallpaperActivity::class.java).apply {
-                                                        putExtra(
-                                                            "tab",
-                                                            if (targetFeatureKey == "LiveWallpaper") "live" else "daily",
-                                                        )
-                                                    }
-                                                } else if (targetFeatureKey == "App updates") {
-                                                    Intent(context, YourAndroidActivity::class.java)
-                                                } else {
-                                                    Intent(context, FeatureSettingsActivity::class.java).apply {
-                                                        putExtra("feature", targetFeatureKey)
-                                                        highlightKey?.let {
-                                                            putExtra("highlight_setting", it)
-                                                        }
-                                                    }
-                                                }
-                                            context.startActivity(intent)
+                                            context.startActivity(Destinations.featureIntent(context, setting.featureKey, setting.targetSettingHighlightKey))
                                             onFinish()
                                         },
                                         containerColor = if (isTopmost) highlightColor else normalCardColor,

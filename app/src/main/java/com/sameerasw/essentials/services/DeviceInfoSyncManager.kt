@@ -19,6 +19,10 @@ import android.os.Looper
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.sameerasw.essentials.utils.FlashlightUtil
+import com.sameerasw.essentials.utils.PlayServices
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object DeviceInfoSyncManager {
     private const val TAG = "DeviceInfoSyncManager"
@@ -130,7 +134,10 @@ object DeviceInfoSyncManager {
         // Sync on flashlight change
         if (!com.sameerasw.essentials.utils.DeviceUtils.isTorchAccessRestricted()) {
             val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            cameraManager.registerTorchCallback(torchCallback, handler)
+            CoroutineScope(Dispatchers.Main).launch {
+                FlashlightUtil.warmUp(context.applicationContext)
+                cameraManager.registerTorchCallback(torchCallback, handler)
+            }
         }
 
         // Sync on AOD change
@@ -194,6 +201,7 @@ object DeviceInfoSyncManager {
     }
 
     private fun performSync(context: Context) {
+        if (!PlayServices.isAvailable(context)) return
         val batteryStatus: Intent? =
             IntentFilter(Intent.ACTION_BATTERY_CHANGED).let { ifilter ->
                 context.registerReceiver(null, ifilter)
@@ -321,6 +329,7 @@ object DeviceInfoSyncManager {
         dataMap.putBoolean("watchface_glance_flashlight", prefs.getBoolean("watchface_glance_flashlight", true))
         dataMap.putBoolean("watchface_glance_travel", prefs.getBoolean("watchface_glance_travel", true))
         dataMap.putBoolean("watchface_glance_events", prefs.getBoolean("watchface_glance_events", true))
+        dataMap.putBoolean("watchface_events_now_only", prefs.getBoolean("watchface_events_now_only", false))
         dataMap.putBoolean("watchface_glance_alarm", prefs.getBoolean("watchface_glance_alarm", true))
         dataMap.putBoolean("watchface_show_glow", prefs.getBoolean("watchface_show_glow", true))
 

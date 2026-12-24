@@ -53,7 +53,9 @@ import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.utils.FaceUnlockPillPosition
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.utils.ShellUtils
@@ -147,7 +149,7 @@ fun FaceUnlockBrightnessSettingsUI(
                         viewModel.setFaceUnlockBrightnessEnabled(checked)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "face_unlock_brightness_enabled"),
+                modifier = Modifier.highlight("face_unlock_brightness_enabled", highlightSetting),
             )
         }
 
@@ -160,31 +162,26 @@ fun FaceUnlockBrightnessSettingsUI(
                 spacing = 2.dp,
                 cornerRadius = 24.dp,
             ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall)
-                            .padding(top = 12.dp)
-                            .highlight(highlightSetting == "face_unlock_max_brightness"),
-                ) {
-                    TranslatableText(
-                        stringResId = R.string.flashlight_pulse_max_brightness,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    SegmentedPicker(
-                        items = MAX_BRIGHTNESS_OPTIONS,
-                        selectedItem = viewModel.faceUnlockMaxBrightness.intValue,
-                        onItemSelected = {
-                            HapticUtil.performVirtualKeyHaptic(view)
-                            viewModel.setFaceUnlockMaxBrightness(it)
-                        },
-                        labelProvider = { "$it%" },
-                        title = R.string.flashlight_pulse_max_brightness,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                CopyLinkHost(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall).padding(top = 12.dp).highlight("face_unlock_max_brightness", highlightSetting)) {
+                    Column() {
+                        TranslatableText(
+                            stringResId = R.string.flashlight_pulse_max_brightness,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        SegmentedPicker(
+                            items = MAX_BRIGHTNESS_OPTIONS,
+                            selectedItem = viewModel.faceUnlockMaxBrightness.intValue,
+                            onItemSelected = {
+                                HapticUtil.performVirtualKeyHaptic(view)
+                                viewModel.setFaceUnlockMaxBrightness(it)
+                            },
+                            labelProvider = { "$it%" },
+                            title = R.string.flashlight_pulse_max_brightness,
+                            modifier = Modifier.fillMaxWidth().highlight("flashlight_pulse_max_brightness_picker", highlightSetting),
+                        )
+                    }
                 }
 
                 ConfigSliderItem(
@@ -200,7 +197,18 @@ fun FaceUnlockBrightnessSettingsUI(
                         currentLux?.let { lux ->
                             { AmbientMatchChip(matches = lux < viewModel.faceUnlockAmbientThreshold.floatValue) }
                         },
-                    modifier = Modifier.highlight(highlightSetting == "face_unlock_ambient_threshold"),
+                    modifier = Modifier.highlight("face_unlock_ambient_threshold", highlightSetting),
+                )
+
+                ConfigSliderItem(
+                    title = stringResource(R.string.face_unlock_button_position_title),
+                    value = FaceUnlockPillPosition.toPercent(context, viewModel.faceUnlockPillPosition.intValue),
+                    onValueChange = { viewModel.setFaceUnlockPillPosition(it.roundToInt()) },
+                    valueRange = 0f..100f,
+                    increment = 1f,
+                    valueFormatter = { "${it.roundToInt()}%" },
+                    iconRes = R.drawable.rounded_lightbulb_24,
+                    modifier = Modifier.highlight("face_unlock_button_position", highlightSetting),
                 )
 
                 IconToggleItem(
@@ -211,7 +219,7 @@ fun FaceUnlockBrightnessSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setFaceUnlockAutoIlluminate(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "face_unlock_auto_illuminate"),
+                    modifier = Modifier.highlight("face_unlock_auto_illuminate", highlightSetting),
                 )
 
                 IconToggleItem(
@@ -226,7 +234,7 @@ fun FaceUnlockBrightnessSettingsUI(
                             viewModel.setFaceUnlockTriggerUnlock(checked)
                         }
                     },
-                    modifier = Modifier.highlight(highlightSetting == "face_unlock_trigger_unlock"),
+                    modifier = Modifier.highlight("face_unlock_trigger_unlock", highlightSetting),
                 )
 
                 IconToggleItem(
@@ -237,7 +245,7 @@ fun FaceUnlockBrightnessSettingsUI(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setFaceUnlockLightTint(checked)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "face_unlock_light_tint"),
+                    modifier = Modifier.highlight("face_unlock_light_tint", highlightSetting),
                 )
             }
         }

@@ -19,7 +19,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,7 +68,9 @@ import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.pickers.HapticFeedbackPicker
 import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
+import com.sameerasw.essentials.ui.features.automation.components.ActionContextMenu
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.utils.PowerButtonGestures
@@ -150,7 +154,7 @@ fun ButtonRemapSettingsUI(
                 title = stringResource(R.string.button_remap_enable_title),
                 isChecked = viewModel.isButtonRemapEnabled.value,
                 onCheckedChange = { viewModel.setButtonRemapEnabled(it, context) },
-                modifier = Modifier.highlight(highlightSetting == "enable_remap"),
+                modifier = Modifier.highlight("enable_remap", highlightSetting),
             )
 
             AnimatedVisibility(
@@ -164,7 +168,7 @@ fun ButtonRemapSettingsUI(
                         title = stringResource(R.string.button_remap_pause_on_volume_dialog_title),
                         isChecked = viewModel.isButtonRemapPauseOnVolumeDialog.value,
                         onCheckedChange = { viewModel.setButtonRemapPauseOnVolumeDialog(it, context) },
-                        modifier = Modifier.highlight(highlightSetting == "pause_on_volume_dialog"),
+                        modifier = Modifier.highlight("pause_on_volume_dialog", highlightSetting),
                     )
 
                     val isRootEnabled =
@@ -213,7 +217,7 @@ fun ButtonRemapSettingsUI(
                                 viewModel.setButtonRemapUseShizuku(false, context)
                             }
                         },
-                        modifier = Modifier.highlight(highlightSetting == "shizuku_remap"),
+                        modifier = Modifier.highlight("shizuku_remap", highlightSetting),
                     )
 
                     AnimatedVisibility(
@@ -328,7 +332,7 @@ fun ButtonRemapSettingsUI(
                                 R.string.haptic_tick to HapticFeedbackType.TICK,
                                 R.string.haptic_double to HapticFeedbackType.DOUBLE,
                             ),
-                        modifier = Modifier.highlight(highlightSetting == "remap_haptic"),
+                        modifier = Modifier.highlight("remap_haptic", highlightSetting),
                     )
                 }
 
@@ -355,6 +359,8 @@ fun ButtonRemapSettingsUI(
                             selectedButtonTab = buttonOptions.indexOf(it)
                         },
                         labelProvider = { it },
+                        modifier = Modifier.highlight("button_remap_power_picker", highlightSetting),
+                    
                     )
                     val screenOptions =
                         listOf(
@@ -369,6 +375,8 @@ fun ButtonRemapSettingsUI(
                             selectedScreenTab = screenOptions.indexOf(it)
                         },
                         labelProvider = { it },
+                        modifier = Modifier.highlight("screen_on_picker", highlightSetting),
+                    
                     )
                 }
 
@@ -388,6 +396,7 @@ fun ButtonRemapSettingsUI(
                         listKey = currentSlot,
                         emptyText = stringResource(R.string.button_remap_no_actions),
                     )
+                    IdleActionsSection(viewModel, currentSlot, stringResource(R.string.button_remap_no_actions))
                 } else {
                     val screenState =
                         if (selectedScreenTab == 0) RemapScreenState.OFF else RemapScreenState.ON
@@ -412,7 +421,7 @@ fun ButtonRemapSettingsUI(
                             onCheckedChange = { enabled ->
                                 viewModel.setPowerCameraFlipEnabled(enabled)
                             },
-                            modifier = Modifier.highlight(highlightSetting == "power_camera_flip"),
+                            modifier = Modifier.highlight("power_camera_flip", highlightSetting),
                         )
                     }
 
@@ -430,7 +439,7 @@ fun ButtonRemapSettingsUI(
                             requestingPermissionsFor =
                                 Pair(R.string.button_remap_press_and_hold, listOf("WRITE_SECURE_SETTINGS"))
                         },
-                        modifier = Modifier.highlight(highlightSetting == "power_hold"),
+                        modifier = Modifier.highlight("power_hold", highlightSetting),
                     )
                 }
             }
@@ -464,55 +473,80 @@ fun RemapActionItem(
     modifier: Modifier = Modifier,
     hasSettings: Boolean = false,
     onSettingsClick: () -> Unit = {},
+    onCopyClick: (() -> Unit)? = null,
+    onRemoveClick: () -> Unit = {},
 ) {
     val view = LocalView.current
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable {
-                    HapticUtil.performUIHaptic(view)
-                    onClick()
-                }.background(
-                    color = MaterialTheme.colorScheme.surfaceBright,
-                    shape = RoundedCornerShape(MaterialTheme.shapes.extraSmall.bottomEnd),
-                ).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        RadioButton(
-            selected = isSelected,
-            onClick = onClick,
-        )
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = {
+                            HapticUtil.performUIHaptic(view)
+                            onClick()
+                        },
+                        onLongClick =
+                            if (onCopyClick != null && isSelected) {
+                                {
+                                    HapticUtil.performVirtualKeyHaptic(view)
+                                    showMenu = true
+                                }
+                            } else {
+                                null
+                            },
+                    ).background(
+                        color = MaterialTheme.colorScheme.surfaceBright,
+                        shape = RoundedCornerShape(MaterialTheme.shapes.extraSmall.bottomEnd),
+                    ).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RadioButton(
+                selected = isSelected,
+                onClick = onClick,
+            )
 
-        val resolvedTitle =
-            when (title) {
-                is Int -> stringResource(id = title)
-                is String -> title
-                else -> ""
+            val resolvedTitle =
+                when (title) {
+                    is Int -> stringResource(id = title)
+                    is String -> title
+                    else -> ""
+                }
+
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = resolvedTitle,
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+
+            Text(
+                text = resolvedTitle,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (hasSettings && isSelected) {
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.rounded_settings_24),
+                        contentDescription = stringResource(R.string.content_desc_settings),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
+        }
 
-        Icon(
-            painter = painterResource(id = iconRes),
-            contentDescription = resolvedTitle,
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-
-        Text(
-            text = resolvedTitle,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (hasSettings && isSelected) {
-            IconButton(onClick = onSettingsClick) {
-                Icon(
-                    painter = painterResource(id = R.drawable.rounded_settings_24),
-                    contentDescription = stringResource(R.string.content_desc_settings),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
+        if (onCopyClick != null) {
+            ActionContextMenu(
+                expanded = showMenu,
+                onDismiss = { showMenu = false },
+                onCopy = onCopyClick,
+                onRemove = onRemoveClick,
+            )
         }
     }
 }
@@ -593,6 +627,7 @@ private fun PowerGestureSection(
                 listKey = slot,
                 emptyText = stringResource(R.string.button_remap_power_no_actions),
             )
+            IdleActionsSection(viewModel, slot, stringResource(R.string.button_remap_power_no_actions))
         }
 
         if (PowerButtonGestures.isHandledByEssentials(offChoice, onChoice)) {
@@ -606,6 +641,40 @@ private fun PowerGestureSection(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun IdleActionsSection(
+    viewModel: MainViewModel,
+    slot: RemapSlot,
+    emptyText: String,
+) {
+    val isEnabled = viewModel.remapIdleEnabled[slot] == true
+    val hasMediaAction =
+        viewModel.remapActions[slot].orEmpty().any {
+            it is Action.MediaPlayPause || it is Action.MediaNext || it is Action.MediaPrevious
+        }
+    if (!isEnabled && !hasMediaAction) return
+
+    RoundedCardContainer {
+        IconToggleItem(
+            iconRes = R.drawable.round_play_arrow_24,
+            modifier = Modifier.whatsNewSetting("button_remap_idle_actions").highlight("button_remap_idle_actions_title"),
+            title = stringResource(R.string.button_remap_idle_actions_title),
+            isChecked = isEnabled,
+            onCheckedChange = { viewModel.setRemapIdleEnabled(slot, it) },
+        )
+    }
+    if (isEnabled) {
+        ActionSequenceEditor(
+            viewModel = viewModel,
+            actions = viewModel.remapIdleActions[slot].orEmpty(),
+            onActionsChange = { viewModel.setRemapIdleActions(slot, it) },
+            screenOnOnly = slot.screenState == RemapScreenState.ON,
+            listKey = slot to "idle",
+            emptyText = emptyText,
+        )
     }
 }
 

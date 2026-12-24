@@ -13,6 +13,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
+import com.sameerasw.essentials.utils.WearUpdateManager
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.ScreenOffMethod
@@ -194,29 +195,25 @@ class EssentialsWearableListenerService : WearableListenerService() {
                     try {
                         val jsonStr = String(data, Charsets.UTF_8)
                         val jsonObj = org.json.JSONObject(jsonStr)
-                        val adbWifiEnabled = jsonObj.optBoolean("adb_wifi_enabled", false)
                         val secureSettingsGranted = jsonObj.optBoolean("write_secure_settings_granted", false)
                         val version = jsonObj.optInt("version_code", 0)
-                        val ipAddress = jsonObj.optString("ip_address", "")
-                        val adbPort = jsonObj.optInt("adb_port", -1)
-                        val wifiSsid = jsonObj.optString("wifi_ssid", "")
                         prefs.edit(commit = true) {
-                            putBoolean("watch_adb_wifi_enabled", adbWifiEnabled)
                             putBoolean("watch_write_secure_settings_granted", secureSettingsGranted)
                             if (version > 0) {
                                 putInt("watch_version_code", version)
                             }
-                            putString("watch_adb_wifi_ip", ipAddress)
-                            putInt("watch_adb_wifi_port", adbPort)
-                            putString("watch_wifi_ssid", wifiSsid)
                         }
+                        WearUpdateManager.onWatchStatus(
+                            this,
+                            jsonObj.optString("version_name"),
+                            jsonObj.optBoolean("in_app_update", false),
+                            jsonObj.optBoolean("can_install", true),
+                        )
                     } catch (_: Exception) {
                         if (data.size >= 2) {
-                            val adbWifiEnabled = data[0].toInt() == 1
                             val secureSettingsGranted = data[1].toInt() == 1
                             val version = if (data.size >= 3) data[2].toInt() else 0
                             prefs.edit(commit = true) {
-                                putBoolean("watch_adb_wifi_enabled", adbWifiEnabled)
                                 putBoolean("watch_write_secure_settings_granted", secureSettingsGranted)
                                 if (version > 0) {
                                     putInt("watch_version_code", version)
@@ -225,6 +222,10 @@ class EssentialsWearableListenerService : WearableListenerService() {
                         }
                     }
                 }
+            }
+
+            "/watch_update_state" -> {
+                WearUpdateManager.onWatchState(String(messageEvent.data, Charsets.UTF_8))
             }
 
             "/set_sync_sound_mode" -> {

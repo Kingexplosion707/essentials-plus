@@ -74,22 +74,22 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <permission
-        android:name="com.sameerasw.permission.ESSENTIALS_AIRSYNC_BRIDGE"
+        android:name="${airsyncBridgePermission}"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.sameerasw.permission.ESSENTIALS_AIRSYNC_BRIDGE" />
+    <uses-permission android:name="${airsyncBridgePermission}" />
 
     <permission-group
-        android:name="com.sameerasw.essentials.permission-group.EXTERNAL_CONTROL"
+        android:name="${externalControlPermissionGroup}"
         android:description="@string/perm_external_control_desc"
         android:icon="@drawable/app_logo"
         android:label="@string/perm_external_control_label" />
 
     <permission
-        android:name="com.sameerasw.essentials.permission.EXTERNAL_CONTROL"
+        android:name="${externalControlPermission}"
         android:description="@string/perm_external_control_desc"
         android:icon="@drawable/app_logo"
         android:label="@string/perm_external_control_label"
-        android:permissionGroup="com.sameerasw.essentials.permission-group.EXTERNAL_CONTROL"
+        android:permissionGroup="${externalControlPermissionGroup}"
         android:protectionLevel="dangerous" />
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -105,10 +105,22 @@
 
     <queries>
         <package android:name="com.sameerasw.overcast" />
+        <package android:name="com.sameerasw.airsync" />
+        <package android:name="com.serranoie.app.minus" />
+        <package android:name="com.serranoie.app.synced" />
         <package android:name="eu.darken.porter" />
         <package android:name="com.google.android.apps.wear.companion" />
         <intent>
             <action android:name="com.sameerasw.island.PROVIDER" />
+        </intent>
+        <intent>
+            <action android:name="com.sameerasw.essentials.action.SHORTEN_LINK" />
+        </intent>
+        <intent>
+            <action android:name="com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG" />
+        </intent>
+        <intent>
+            <action android:name="com.android.systemui.action.LAUNCH_VOLUME_PANEL_DIALOG" />
         </intent>
     </queries>
 
@@ -121,6 +133,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Essentials"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Essentials">
@@ -309,6 +322,34 @@
             android:excludeFromRecents="true" />
 
         <activity
+            android:name=".ui.activities.DeepLinkActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="essentials"
+                    android:host="open" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="sameerasw.com" />
+                <data android:pathPrefix="/essentials/open" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".FeatureSettingsActivity"
             android:exported="false"
             android:label="@string/label_feature_settings"
@@ -336,6 +377,13 @@
             android:exported="false"
             android:label="@string/tab_app_updates_title"
             android:theme="@style/Theme.Essentials"></activity>
+        <activity
+            android:name=".ui.activities.LinkShortenerSheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Essentials.Translucent"></activity>
         <activity
             android:name=".ui.activities.ColorPickerActivity"
             android:excludeFromRecents="true"
@@ -370,6 +418,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.activities.ModeEditorActivity"
+            android:exported="true"
+            android:label="@string/tab_modes"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true" />
 
         <activity
             android:name=".ui.activities.AutomationEditorActivity"
@@ -417,6 +472,25 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.sameerasw.essentials.action"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".ui.activities.IslandActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@drawable/rounded_rocket_launch_24"
+            android:label="@string/island_action_open_label"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Essentials.Translucent">
+            <intent-filter>
+                <action android:name="com.sameerasw.essentials.action.OPEN_ISLAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.sameerasw.essentials.action.OPEN_BRIEF" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".ui.activities.PixelSearchbarTapActivity"
@@ -1044,6 +1118,20 @@
         </service>
 
         <service
+            android:name=".services.tiles.AccessibilityTileService"
+            android:exported="true"
+            android:icon="@drawable/rounded_accessibility_new_24"
+            android:label="@string/tile_accessibility"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TILE_CATEGORY"
+                android:value="android.service.quicksettings.CATEGORY_PRIVACY" />
+        </service>
+
+        <service
             android:name=".services.tiles.PrivateNotificationsTileService"
             android:exported="true"
             android:icon="@drawable/rounded_notifications_off_24"
@@ -1124,6 +1212,19 @@
             <meta-data
                 android:name="android.service.quicksettings.TILE_CATEGORY"
                 android:value="android.service.quicksettings.CATEGORY_DISPLAY" />
+        </service>
+        <service
+            android:name=".services.tiles.ShutUpTileService"
+            android:exported="true"
+            android:icon="@drawable/rounded_health_and_safety_24"
+            android:label="@string/feat_shut_up_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TILE_CATEGORY"
+                android:value="android.service.quicksettings.CATEGORY_UTILITIES" />
         </service>
         <service
             android:name=".services.tiles.IslandTileService"
@@ -1440,6 +1541,10 @@
         </service>
 
         <receiver
+            android:name=".services.receivers.ShutUpRestoreReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".services.receivers.FlashlightActionReceiver"
             android:exported="false">
             <intent-filter>
@@ -1523,7 +1628,7 @@
         <receiver
             android:name=".services.receivers.AirSyncBridgeReceiver"
             android:exported="true"
-            android:permission="com.sameerasw.permission.ESSENTIALS_AIRSYNC_BRIDGE">
+            android:permission="${airsyncBridgePermission}">
             <intent-filter>
                 <action android:name="com.sameerasw.essentials.action.UPDATE_MAC_BATTERY" />
             </intent-filter>
@@ -1555,6 +1660,22 @@
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
                 <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
                 <action android:name="android.intent.action.BATTERY_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".services.receivers.ModeConfirmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".liveupdates.LiveUpdatesActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".services.receivers.ModeStatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.AUTOMATIC_ZEN_RULE_STATUS_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -1701,29 +1822,11 @@
                 android:value="android.service.quicksettings.CATEGORY_UTILITIES" />
         </service>
 
-        <service
-            android:name=".services.tiles.UrlShortenerTileService"
-            android:exported="true"
-            android:icon="@drawable/rounded_link_24"
-            android:label="@string/tile_url_shortener"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.service.quicksettings.ACTION_QS_TILE_PREFERENCES"
-                android:value="com.sameerasw.essentials.ui.activities.QSPreferencesActivity" />
-            <meta-data
-                android:name="android.service.quicksettings.TILE_CATEGORY"
-                android:value="android.service.quicksettings.CATEGORY_UTILITIES" />
-        </service>
-
         <provider
             android:name=".external.ExternalControlProvider"
             android:authorities="${applicationId}.external"
             android:exported="true"
-            android:permission="com.sameerasw.essentials.permission.EXTERNAL_CONTROL" />
+            android:permission="${externalControlPermission}" />
 
         <receiver
             android:name=".external.ExternalTokenActionReceiver"
@@ -1732,7 +1835,7 @@
         <receiver
             android:name=".external.ExternalActionReceiver"
             android:exported="true"
-            android:permission="com.sameerasw.essentials.permission.EXTERNAL_CONTROL">
+            android:permission="${externalControlPermission}">
             <intent-filter>
                 <action android:name="com.sameerasw.essentials.action.EXTERNAL_CONTROL" />
             </intent-filter>
@@ -1748,12 +1851,48 @@
         </receiver>
 
         <receiver
-            android:name=".receivers.UrlShortenerActionReceiver"
-            android:exported="false" />
-
-        <receiver
             android:name=".receivers.ScreenshotCleanupActionReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".bridge.IslandBridgeService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.sameerasw.essentials.action.ISLAND_BRIDGE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".island.provider.EssentialsIslandService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.sameerasw.island.PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="com.sameerasw.island.provider.label"
+                android:value="@string/app_name" />
+            <meta-data
+                android:name="com.sameerasw.island.provider.description"
+                android:value="@string/island_provider_essentials_description" />
+            <meta-data
+                android:name="com.sameerasw.island.provider.priority"
+                android:value="40" />
+        </service>
+
+        <activity
+            android:name=".ui.activities.IslandBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.Essentials.Translucent">
+            <intent-filter>
+                <action android:name="com.sameerasw.essentials.action.APPROVE_ISLAND" />
+                <action android:name="com.sameerasw.essentials.action.ISLAND_LONG_PRESS_SETTINGS" />
+                <action android:name="com.sameerasw.essentials.action.ISLAND_DUO_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".appfunctions.EssentialsAppFunctionService"

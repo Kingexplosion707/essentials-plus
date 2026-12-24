@@ -7,6 +7,9 @@ object CompactCellWidths {
     private val widths = ConcurrentHashMap<String, Int>()
 
     @Volatile
+    var nearSide = 0
+
+    @Volatile
     var onChange: (() -> Unit)? = null
 
     fun record(cellKeys: List<String>, unitWidth: Int) {
@@ -31,6 +34,14 @@ object CompactCellWidths {
 
     @Volatile
     var bubbleExtent: Int = 0
+        set(value) {
+            val changed = kotlin.math.abs(field - value) > JITTER_PX
+            field = value
+            if (changed) onChange?.invoke()
+        }
+
+    @Volatile
+    var splitBubbleExtent: Int = 0
         set(value) {
             val changed = kotlin.math.abs(field - value) > JITTER_PX
             field = value

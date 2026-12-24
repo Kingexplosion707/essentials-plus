@@ -10,6 +10,7 @@
 package com.sameerasw.essentials
 
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.utils.ShellUtils
 import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
@@ -29,10 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.lifecycle.lifecycleScope
 import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.domain.diy.Action
 import com.sameerasw.essentials.domain.model.ShutUpAppConfig
 import com.sameerasw.essentials.ui.theme.EssentialsTheme
 import com.sameerasw.essentials.utils.PermissionUtils
 import com.sameerasw.essentials.utils.ShizukuUtils.toggleShizuku
+import com.sameerasw.essentials.utils.ShutUpApply
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,7 +49,9 @@ class ShutUpShortcutActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val packageName = intent.getStringExtra("package_name")
-        if (packageName == null) {
+        val settingsRepository = SettingsRepository(this)
+        val config = packageName?.let { requested -> settingsRepository.loadShutUpConfigs().find { it.packageName == requested } }
+        if (packageName == null || config == null) {
             finish()
             return
         }
@@ -70,9 +75,6 @@ class ShutUpShortcutActivity : ComponentActivity() {
             }
         }
 
-        val settingsRepository = SettingsRepository(this)
-        val config = settingsRepository.loadShutUpConfigs().find { it.packageName == packageName }
-
         lifecycleScope.launch {
             // Unfreeze first while Shizuku/Root is still  functional
             if (com.sameerasw.essentials.utils.FreezeManager.isAppFrozen(
@@ -87,9 +89,9 @@ class ShutUpShortcutActivity : ComponentActivity() {
                 delay(200.milliseconds) // Small extra delay for system to register unfreeze
             }
 
-            if (config != null && config.isEnabled) {
+            if (config.isEnabled) {
                 if (PermissionUtils.canWriteSecureSettings(this@ShutUpShortcutActivity)) {
-                    applyShutUpSettings(config, settingsRepository)
+                    ShutUpApply.apply(this@ShutUpShortcutActivity, config, settingsRepository)
                     withContext(Dispatchers.Main) {
                         Toast
                             .makeText(
@@ -108,186 +110,6 @@ class ShutUpShortcutActivity : ComponentActivity() {
             finish()
         }
     }
-
-    private suspend fun applyShutUpSettings(
-        requestedConfig: ShutUpAppConfig,
-        repository: SettingsRepository,
-    ) {
-        val hiddenDebugging = repository.getBoolean(SettingsRepository.KEY_HIDDEN_DEBUGGING_SUPPORT, false)
-        val config =
-            if (hiddenDebugging) {
-                requestedConfig.copy(disableDevOptions = false, disableUsbDebugging = false)
-            } else {
-                requestedConfig
-            }
-        withContext(Dispatchers.IO) {
-            val originalSettings = mutableMapOf<String, String>()
-
-            if (config.disableDevOptions) {
-                // Backup all relevant dev settings because disabling the main toggle might reset them
-                val secureSettings =
-                    listOf(
-                        "anr_show_background",
-                        "bugreport_in_power_menu",
-                        "display_density_forced",
-                        "mock_location",
-                        "secure_overlay_settings",
-                        "usb_audio_automatic_routing_disabled",
-                    )
-                val systemSettings = listOf("show_touches", "show_key_presses")
-                val globalSettings =
-                    listOf(
-                        "adb_allowed_connection_time",
-                        "adb_enabled",
-                        "adb_wifi_enabled",
-                        "always_finish_activities",
-                        "animator_duration_scale",
-                        "app_standby_enabled",
-                        "cached_apps_freezer",
-                        "default_install_location",
-                        "development_settings_enabled",
-                        "disable_window_blurs",
-                        "enable_freeform_support",
-                        "enable_non_resizable_multi_window",
-                        "force_allow_on_external",
-                        "force_desktop_mode_on_external_displays",
-                        "force_resizable_activities",
-                        "mobile_data_always_on",
-                        "stay_on_while_plugged_in",
-                        "usb_mass_storage_enabled",
-                        "wait_for_debugger",
-                        "wifi_display_certification_on",
-                        "wifi_display_on",
-                        "wifi_scan_always_enabled",
-                        "window_animation_scale",
-                    )
-
-                secureSettings.forEach { key ->
-                    safeReadSetting(contentResolver, SettingsTable.SECURE, key)
-                        ?.let { originalSettings["secure:$key"] = it }
-                }
-                systemSettings.forEach { key ->
-                    safeReadSetting(contentResolver, SettingsTable.SYSTEM, key)
-                        ?.let { originalSettings["system:$key"] = it }
-                }
-                globalSettings.forEach { key ->
-                    safeReadSetting(contentResolver, SettingsTable.GLOBAL, key)
-                        ?.let { originalSettings["global:$key"] = it }
-                }
-
-                // Disable dev options
-                Settings.Global.putString(
-                    contentResolver,
-                    Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                    "0",
-                )
-            }
-
-            if (config.disableUsbDebugging || config.disableWirelessDebugging) {
-                toggleShizuku(this@ShutUpShortcutActivity, false)
-            }
-
-            // Always explicitly disable USB debugging if requested, even if dev options were already disabled
-            // as some apps check this specific setting directly.
-            if (config.disableUsbDebugging) {
-                val current =
-                    safeReadSetting(
-                        contentResolver,
-                        SettingsTable.GLOBAL,
-                        Settings.Global.ADB_ENABLED,
-                    )
-                        ?: "0"
-                if (current == "1") {
-                    if (!originalSettings.containsKey("global:${Settings.Global.ADB_ENABLED}")) {
-                        originalSettings["global:${Settings.Global.ADB_ENABLED}"] = "1"
-                    }
-                    Settings.Global.putString(contentResolver, Settings.Global.ADB_ENABLED, "0")
-                }
-            }
-
-            if (config.disableWirelessDebugging) {
-                val current =
-                    safeReadSetting(contentResolver, SettingsTable.GLOBAL, "adb_wifi_enabled")
-                        ?: "0"
-                if (current == "1") {
-                    if (!originalSettings.containsKey("global:adb_wifi_enabled")) {
-                        originalSettings["global:adb_wifi_enabled"] = "1"
-                    }
-                    Settings.Global.putString(contentResolver, "adb_wifi_enabled", "0")
-                }
-            }
-
-            val targetKeyboard = repository.getShutUpKeyboard()
-            if (config.restoreKeyboard && targetKeyboard.isNotBlank()) {
-                val currentKeyboard =
-                    safeReadSetting(contentResolver, SettingsTable.SECURE, Settings.Secure.DEFAULT_INPUT_METHOD)
-                if (currentKeyboard != targetKeyboard) {
-                    if (!currentKeyboard.isNullOrBlank()) {
-                        originalSettings["secure:${Settings.Secure.DEFAULT_INPUT_METHOD}"] = currentKeyboard
-                    }
-                    Settings.Secure.putString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD, targetKeyboard)
-                }
-            }
-
-            if (config.disableAccessibility) {
-                val accessibilityKeys =
-                    listOf(
-                        "accessibility_button_target_component",
-                        "accessibility_button_targets",
-                        "accessibility_gesture_targets",
-                        "accessibility_shortcut_target_service",
-                        "accessibility_qs_targets",
-                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    )
-
-                val accessibilityWasEnabled =
-                    safeReadSetting(contentResolver, SettingsTable.SECURE, Settings.Secure.ACCESSIBILITY_ENABLED) == "1"
-                for (key in accessibilityKeys) {
-                    val current =
-                        safeReadSetting(
-                            contentResolver,
-                            SettingsTable.SECURE,
-                            key,
-                        )
-                    if (!current.isNullOrEmpty()) {
-                        originalSettings["secure:$key"] = current
-                        Settings.Secure.putString(
-                            contentResolver,
-                            key,
-                            "",
-                        )
-                    }
-                }
-                if (accessibilityWasEnabled) {
-                    originalSettings["secure:${Settings.Secure.ACCESSIBILITY_ENABLED}"] = "1"
-                }
-            }
-
-            if (originalSettings.isNotEmpty()) {
-                repository.saveShutUpOriginalSettings(originalSettings)
-            }
-        }
-    }
-
-    private enum class SettingsTable { SYSTEM, SECURE, GLOBAL }
-
-    // Android 12+ throws SecurityException reading @hide settings that aren't
-    // @Readable (e.g. show_key_presses). WRITE_SECURE_SETTINGS doesn't cover reads.
-    private fun safeReadSetting(
-        resolver: ContentResolver,
-        table: SettingsTable,
-        key: String,
-    ): String? =
-        try {
-            when (table) {
-                SettingsTable.SYSTEM -> Settings.System.getString(resolver, key)
-                SettingsTable.SECURE -> Settings.Secure.getString(resolver, key)
-                SettingsTable.GLOBAL -> Settings.Global.getString(resolver, key)
-            }
-        } catch (e: SecurityException) {
-            Log.w("ShutUpShortcut", "Skipping unreadable setting $table:$key", e)
-            null
-        }
 
     private fun launchApp(packageName: String) {
         val intent = packageManager.getLaunchIntentForPackage(packageName)

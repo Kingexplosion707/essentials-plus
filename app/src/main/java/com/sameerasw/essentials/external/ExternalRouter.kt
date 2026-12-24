@@ -19,6 +19,9 @@ object ExternalRouter {
     init {
         registerHandler(SettingsExternalHandler())
         registerHandler(LocationAlarmExternalHandler())
+        registerHandler(CaffeinateExternalHandler())
+        registerHandler(TileExternalHandler())
+        registerHandler(ModesExternalHandler())
     }
 
     fun registerHandler(handler: ExternalHandler) {

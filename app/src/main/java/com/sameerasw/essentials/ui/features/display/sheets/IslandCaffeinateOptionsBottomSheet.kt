@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -32,7 +34,7 @@ fun IslandCaffeinateOptionsBottomSheet(onDismissRequest: () -> Unit) {
     val settings = remember { SettingsRepository(context) }
     var showTime by remember { mutableStateOf(settings.isIslandCaffeinateShowTimeEnabled()) }
 
-    EssentialsBottomSheet(onDismissRequest = onDismissRequest) {
+    EssentialsBottomSheet(onDismissRequest = onDismissRequest, scrollState = rememberScrollState()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -57,8 +59,10 @@ fun IslandCaffeinateOptionsBottomSheet(onDismissRequest: () -> Unit) {
                         showTime = it
                         settings.setIslandCaffeinateShowTimeEnabled(it)
                     },
+                    modifier = Modifier.highlight("island_caffeinate_options_island_caffeinate_show_time_title"),
                 )
             }
+            IslandVisibilityOptions("caffeinate")
         }
     }
 }

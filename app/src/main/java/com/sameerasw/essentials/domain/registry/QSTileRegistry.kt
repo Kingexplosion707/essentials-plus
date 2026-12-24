@@ -31,6 +31,7 @@ import com.sameerasw.essentials.services.tiles.FlashlightPulseTileService
 import com.sameerasw.essentials.services.tiles.FlashlightTileService
 import com.sameerasw.essentials.services.tiles.HapticsTileService
 import com.sameerasw.essentials.services.tiles.IslandTileService
+import com.sameerasw.essentials.services.tiles.ShutUpTileService
 import com.sameerasw.essentials.services.tiles.LockdownTileService
 import com.sameerasw.essentials.services.tiles.MapsPowerSavingTileService
 import com.sameerasw.essentials.services.tiles.MonoAudioTileService
@@ -38,6 +39,7 @@ import com.sameerasw.essentials.services.tiles.NfcTileService
 import com.sameerasw.essentials.services.tiles.NotificationLightingTileService
 import com.sameerasw.essentials.services.tiles.PrivateDnsTileService
 import com.sameerasw.essentials.services.tiles.HeadsUpNotificationsTileService
+import com.sameerasw.essentials.services.tiles.AccessibilityTileService
 import com.sameerasw.essentials.services.tiles.PrivateNotificationsTileService
 import com.sameerasw.essentials.services.tiles.RefreshRateTileService
 import com.sameerasw.essentials.services.tiles.RestartSystemUiTileService
@@ -48,7 +50,6 @@ import com.sameerasw.essentials.services.tiles.SoundModeTileService
 import com.sameerasw.essentials.services.tiles.StayAwakeTileService
 import com.sameerasw.essentials.services.tiles.TapToWakeTileService
 import com.sameerasw.essentials.services.tiles.UiBlurTileService
-import com.sameerasw.essentials.services.tiles.UrlShortenerTileService
 import com.sameerasw.essentials.services.tiles.UsbDebuggingTileService
 import com.sameerasw.essentials.utils.DeviceUtils
 import com.sameerasw.essentials.utils.PermissionUtils
@@ -89,6 +90,14 @@ object QSTileRegistry {
                 PrivateNotificationsTileService::class.java,
                 listOf("WRITE_SECURE_SETTINGS"),
                 R.string.about_desc_sensitive_content,
+                R.string.cat_privacy,
+            ),
+            QSTileInfo(
+                R.string.tile_accessibility,
+                R.drawable.rounded_accessibility_new_24,
+                AccessibilityTileService::class.java,
+                listOf("WRITE_SECURE_SETTINGS"),
+                R.string.about_desc_accessibility_tile,
                 R.string.cat_privacy,
             ),
             QSTileInfo(
@@ -396,12 +405,12 @@ object QSTileRegistry {
                 R.string.cat_visuals,
             ),
             QSTileInfo(
-                R.string.tile_url_shortener,
-                R.drawable.rounded_link_24,
-                UrlShortenerTileService::class.java,
-                emptyList(),
-                R.string.tile_url_shortener_subtitle,
-                R.string.cat_utils,
+                R.string.feat_shut_up_title,
+                R.drawable.rounded_health_and_safety_24,
+                ShutUpTileService::class.java,
+                listOf("WRITE_SECURE_SETTINGS"),
+                R.string.feat_shut_up_desc,
+                R.string.cat_privacy,
             ),
         )
 

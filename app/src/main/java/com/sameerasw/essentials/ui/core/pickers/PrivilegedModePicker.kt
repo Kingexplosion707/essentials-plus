@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.ui.core.pickers
 
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenu
 import com.sameerasw.essentials.ui.components.menus.SegmentedDropdownMenuItem
@@ -41,6 +42,18 @@ import com.sameerasw.essentials.utils.PrivilegedMode
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivilegedModePicker(
+    selectedMode: PrivilegedMode,
+    onModeSelected: (PrivilegedMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CopyLinkHost(modifier = modifier) {
+        PrivilegedModePickerContent(selectedMode = selectedMode, onModeSelected = onModeSelected)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PrivilegedModePickerContent(
     selectedMode: PrivilegedMode,
     onModeSelected: (PrivilegedMode) -> Unit,
     modifier: Modifier = Modifier,
@@ -97,7 +110,7 @@ fun PrivilegedModePicker(
                 }
             }
         },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+        colors = cardListItemColors(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         content = {
             TranslatableText(

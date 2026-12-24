@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.island.model.LineContent
+import com.sameerasw.essentials.island.ui.components.RollingText
 
 class LineLeading(val width: Dp, val content: @Composable () -> Unit)
 
@@ -65,7 +66,7 @@ fun LineTemplate(
     val textEndInset = if (line.endSlot == null && spec.growDirection >= 0) spec.edgeInset else 0.dp
     Row(
         modifier = Modifier
-            .width(spec.lineWidth - startInset - endInset)
+            .width(spec.peekWidth - startInset - endInset)
             .height(spec.compactHeight)
             .padding(start = spec.contentGap, end = spec.contentGap + textEndInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -78,7 +79,7 @@ fun LineTemplate(
         }
         if (spec.growDirection == 0) {
             Row(
-                modifier = Modifier.width((spec.lineWidth - spec.cameraSlotWidth) / 2 - spec.contentGap - startInset),
+                modifier = Modifier.width((spec.peekWidth - spec.cameraSlotWidth) / 2 - spec.contentGap - startInset),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spec.cellSpacing),
             ) {
@@ -92,7 +93,13 @@ fun LineTemplate(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spec.cellSpacing),
             ) {
-                LineText(line.end, TextAlign.End, FontWeight.Normal, Modifier.weight(1f).morphTag(IslandMorph.END))
+                if (line.counter) {
+                    Box(Modifier.weight(1f).morphTag(IslandMorph.END), contentAlignment = Alignment.CenterEnd) {
+                        RollingText(line.end, style = IslandTextStyles.line)
+                    }
+                } else {
+                    LineText(line.end, TextAlign.End, FontWeight.Normal, Modifier.weight(1f).morphTag(IslandMorph.END))
+                }
                 endSlot()
             }
         } else {
@@ -105,11 +112,13 @@ fun LineTemplate(
                 leadingSlot()
                 if (line.showLeftIcon) icon()
                 MarqueeText(
-                    text = mergedLineText(line),
+                    text = if (line.counter) AnnotatedString(line.start) else mergedLineText(line),
                     style = IslandTextStyles.line,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f).morphTag(IslandMorph.TITLE),
+                    reportProgress = true,
                 )
+                if (line.counter) RollingText(line.end, style = IslandTextStyles.line)
                 endSlot()
             }
             if (spec.growDirection < 0) Spacer(Modifier.width((spec.cameraSlotWidth - spec.contentGap).coerceAtLeast(0.dp)))
@@ -141,7 +150,7 @@ private fun CondensedLine(line: LineContent, spec: IslandLayoutSpec, startInset:
         Box(Modifier.squareFit(spec.cellSize).morphTag(IslandMorph.ICON), contentAlignment = Alignment.Center) { line.icon() }
     }
     val title: @Composable (Dp) -> Unit = { width ->
-        MarqueeText(text = line.start, style = style, textAlign = TextAlign.Start, modifier = Modifier.width(width).morphTag(IslandMorph.TITLE))
+        MarqueeText(text = line.start, style = style, textAlign = TextAlign.Start, modifier = Modifier.width(width).morphTag(IslandMorph.TITLE), reportProgress = true)
     }
     val leadingSlot: @Composable () -> Unit = { LeadingSlot(leading, spec) }
     val leadingWidth = leading?.let { it.width + spec.cellSpacing } ?: 0.dp
@@ -150,7 +159,7 @@ private fun CondensedLine(line: LineContent, spec: IslandLayoutSpec, startInset:
         val edgePad = spec.contentGap + spec.edgeInset
         val titleWidth = condensedTitleWidth(
             natural = natural,
-            lineWidth = spec.lineWidth,
+            lineWidth = spec.peekWidth,
             cameraSlotWidth = spec.cameraSlotWidth,
             cellSize = spec.cellSize,
             edgePad = edgePad,
@@ -178,7 +187,7 @@ private fun CondensedLine(line: LineContent, spec: IslandLayoutSpec, startInset:
     } else {
         val opticalInset = if (spec.growDirection > 0) spec.edgeInset else 0.dp
         val fixed = spec.contentGap + opticalInset + spec.cameraSlotWidth + spec.cellSize + spec.cellSpacing * 2 + leadingWidth
-        val maxText = (spec.lineWidth - startInset - endInset - fixed).coerceAtLeast(0.dp)
+        val maxText = (spec.peekWidth - startInset - endInset - fixed).coerceAtLeast(0.dp)
         Row(
             modifier = Modifier
                 .height(spec.compactHeight)
@@ -223,7 +232,7 @@ private fun mergedLineText(line: LineContent): AnnotatedString = buildAnnotatedS
 
 @Composable
 private fun LineText(text: String, align: TextAlign, weight: FontWeight, modifier: Modifier) {
-    MarqueeText(text = text, style = IslandTextStyles.line.copy(fontWeight = weight), textAlign = align, modifier = modifier)
+    MarqueeText(text = text, style = IslandTextStyles.line.copy(fontWeight = weight), textAlign = align, modifier = modifier, reportProgress = true)
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -233,7 +242,10 @@ private fun flexFont(weight: Int) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.Setting("ROND", 100f)),
 )
 
-val IslandFontFamily = FontFamily(flexFont(400), flexFont(500), flexFont(600), flexFont(700))
+private val IslandFlexFontFamily = FontFamily(flexFont(400), flexFont(500), flexFont(600), flexFont(700))
+
+val IslandFontFamily: FontFamily
+    get() = if (com.sameerasw.essentials.ui.theme.SystemFontState.enabled) FontFamily.Default else IslandFlexFontFamily
 
 val LocalIslandTextColor = compositionLocalOf<Color?> { null }
 

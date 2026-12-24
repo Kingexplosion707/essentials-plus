@@ -44,6 +44,8 @@ import com.sameerasw.essentials.ui.core.sheets.PermissionItem
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
 import com.sameerasw.essentials.ui.features.network.sheets.SimNamesBottomSheet
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.linkKey
+import com.sameerasw.essentials.ui.modifiers.whatsNewFeature
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 import kotlin.math.roundToInt
@@ -52,6 +54,7 @@ private enum class NetworkPermissionModule {
     RATE_LIMIT,
     MOBILE_DATA_ALWAYS_ON,
     WIRELESS_DISPLAY_CERTIFICATION,
+    STAY_ON_WEAK_WIFI,
     SIM_NAMES,
     NONE,
 }
@@ -141,7 +144,7 @@ fun NetworksSettingsUI(
         ) == PackageManager.PERMISSION_GRANTED
     val hasSimNamesPermission = isShellGranted && hasReadPhoneState
 
-    var showSimNamesSheet by remember { mutableStateOf(false) }
+    var showSimNamesSheet by remember { mutableStateOf(highlightSetting?.startsWith("sim_names_") == true) }
 
     if (showSimNamesSheet) {
         SimNamesBottomSheet(
@@ -162,6 +165,7 @@ fun NetworksSettingsUI(
                         R.string.feat_network_download_rate_limit_title,
                         R.string.feat_mobile_data_always_on_title,
                         R.string.feat_wireless_display_certification_title,
+                        R.string.feat_stay_on_weak_wifi_title,
                         R.string.feat_sim_names_title,
                     ),
                 actionLabel =
@@ -276,7 +280,7 @@ fun NetworksSettingsUI(
                 iconRes = R.drawable.rounded_cell_wifi_24,
                 enabled = true,
                 modifier =
-                    Modifier.highlight(
+                    Modifier.linkKey("network_download_rate_limit_slider").highlight(
                         highlightSetting == "network_download_rate_limit_slider" ||
                             highlightSetting == "Network download rate limit",
                     ),
@@ -301,7 +305,7 @@ fun NetworksSettingsUI(
                 },
                 iconRes = R.drawable.rounded_mobile_24,
                 modifier =
-                    Modifier.highlight(
+                    Modifier.linkKey("mobile_data_always_on_toggle").highlight(
                         highlightSetting == "mobile_data_always_on_toggle" ||
                             highlightSetting == "Mobile data always on",
                     ),
@@ -328,10 +332,35 @@ fun NetworksSettingsUI(
                 },
                 iconRes = R.drawable.rounded_cast_24,
                 modifier =
-                    Modifier.highlight(
+                    Modifier.linkKey("wireless_display_certification_toggle").highlight(
                         highlightSetting == "wireless_display_certification_toggle" ||
                             highlightSetting == "Wireless display certification",
                     ),
+            )
+
+            IconToggleItem(
+                title = stringResource(R.string.feat_stay_on_weak_wifi_title),
+                isChecked = viewModel.isStayOnWeakWifiEnabled.value,
+                onCheckedChange = { enabled ->
+                    if (isShellGranted) {
+                        viewModel.setStayOnWeakWifiEnabled(enabled)
+                    } else {
+                        requestingPermissionFor = NetworkPermissionModule.STAY_ON_WEAK_WIFI
+                    }
+                },
+                enabled = true,
+                onDisabledClick = {
+                    if (!isShellGranted) {
+                        requestingPermissionFor = NetworkPermissionModule.STAY_ON_WEAK_WIFI
+                    }
+                },
+                iconRes = R.drawable.rounded_wifi_24,
+                modifier =
+                    Modifier
+                        .linkKey("stay_on_weak_wifi_toggle").highlight(
+                            highlightSetting == "stay_on_weak_wifi_toggle" ||
+                                highlightSetting == "Stay on weak Wi-Fi",
+                        ).whatsNewFeature("Stay on weak Wi-Fi"),
             )
 
             IconToggleItem(
@@ -347,7 +376,7 @@ fun NetworksSettingsUI(
                     }
                 },
                 modifier =
-                    Modifier.highlight(
+                    Modifier.linkKey("sim_names_item").highlight(
                         highlightSetting == "sim_names_item" ||
                             highlightSetting == "SIM names",
                     ),

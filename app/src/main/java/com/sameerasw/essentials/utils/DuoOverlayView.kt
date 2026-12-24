@@ -14,11 +14,16 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.ColorUtils
+import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.island.ui.SHADOW_BLUR_SCALE
+import com.sameerasw.essentials.island.ui.SoftRoundRect
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
@@ -31,6 +36,8 @@ import androidx.core.content.ContextCompat
 import androidx.palette.graphics.Palette
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.services.dreams.AmbientDreamService
+import com.sameerasw.essentials.utils.backdrop.ViewBackdropContrast
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -69,6 +76,90 @@ class DuoOverlayView(context: Context) : View(context) {
             }
         }
 
+    var isOutlineEnabled: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var outlineThicknessPx: Float = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var outlineOpacity: Float = 1f
+    var outlineColorMode: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var islandOutlineColor: Int? = null
+        set(value) {
+            if (field != value) {
+                val previous = isDarkTheme
+                field = value
+                if (previous != isDarkTheme) applyTheme()
+                invalidate()
+            }
+        }
+
+    var islandOutlineThicknessPx: Float = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    // Amounts are shared with the island's shadow
+    var isShadowEnabled: Boolean = false
+    var shadowBlurPx: Float = 0f
+    var shadowSpreadPx: Float = 0f
+    var shadowOffsetYPx: Float = 0f
+    var shadowOpacity: Float = 0f
+    var shadowColor: Int = Color.BLACK
+    var islandShadowWhen: String? = null
+
+    private val shadowHole = Path()
+    private val islandShadowPath = Path()
+
+    private val islandDiscPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val islandStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val islandClipPath = Path()
+    private val islandSurfacePath = Path()
+    private val islandBorderPath = Path()
+    private val islandInterior = RectF()
+    private val windowOffset = IntArray(2)
+
+    private val outlineBandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private var outlineCutFraction = 0f
+    private var outlineCutAnimator: ValueAnimator? = null
+
+    var isIslandExpanded: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            outlineCutAnimator?.cancel()
+            outlineCutAnimator = ValueAnimator.ofFloat(outlineCutFraction, if (value) 1f else 0f).apply {
+                duration = 300
+                interpolator = PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f)
+                addUpdateListener {
+                    outlineCutFraction = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
     var arcThicknessPx: Float = 10f
         set(value) {
             field = value
@@ -104,17 +195,41 @@ class DuoOverlayView(context: Context) : View(context) {
         }
 
     var isDarkTheme: Boolean = true
+        get() = if (hasOwnBackdrop()) field else backdropLight?.not() ?: field
         set(value) {
-            if (field != value) {
-                field = value
-                mediaAppIcon?.let {
-                    if (isMediaPlaying) {
-                        mediaPaletteColors = extractMediaColors(it)
-                    }
-                }
-                animateThemeChange()
+            val previous = isDarkTheme
+            field = value
+            if (previous != isDarkTheme) applyTheme()
+        }
+
+    private var backdropLight: Boolean? = null
+        set(value) {
+            val previous = isDarkTheme
+            field = value
+            if (previous != isDarkTheme) applyTheme()
+        }
+
+    private val backdropContrast by lazy {
+        ViewBackdropContrast(this, ::getBackdropArea) { backdropLight = it }
+    }
+
+    var isAdaptiveContrast: Boolean
+        get() = backdropContrast.isEnabled
+        set(value) {
+            backdropContrast.isEnabled = value
+        }
+
+    private fun hasOwnBackdrop(): Boolean =
+        islandOutlineColor != null || (isOutlineEnabled && outlineThicknessPx > 0f && outlineOpacity > 0f)
+
+    private fun applyTheme() {
+        mediaAppIcon?.let {
+            if (isMediaPlaying) {
+                mediaPaletteColors = extractMediaColors(it)
             }
         }
+        animateThemeChange()
+    }
 
     var isScreenOff: Boolean = false
         set(value) {
@@ -308,6 +423,22 @@ class DuoOverlayView(context: Context) : View(context) {
             if (field != value) {
                 field = value
                 animateThemeChange()
+            }
+        }
+
+    var matchIslandColors: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                animateThemeChange()
+            }
+        }
+
+    var islandColor: Int? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                if (matchIslandColors) animateThemeChange()
             }
         }
 
@@ -524,6 +655,7 @@ class DuoOverlayView(context: Context) : View(context) {
 
     companion object {
         private const val DEFAULT_BOTTOM_GAP = 116f
+        private const val TRACER_LOOP_DELAY_MS = 2200L
         private const val MIN_TIME_GAP = 60f
         private const val MAX_BOTTOM_GAP = 220f
         const val INTERACTIVE_MODE_NONE = 0
@@ -560,6 +692,51 @@ class DuoOverlayView(context: Context) : View(context) {
     private var chargingBoltBitmap: Bitmap? = null
     private var tracerFraction: Float = -1f
     private var tracerAnimator: ValueAnimator? = null
+    private var tracerSpark = true
+    private val tracerLoopRunnable = Runnable {
+        if (!isChargingTracerLoopEnabled || !isCharging) return@Runnable
+        if (isCustomProgressActive()) scheduleTracerLoop() else startTracer(spark = false)
+    }
+
+    var isChargingTracerLoopEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            scheduleTracerLoop()
+        }
+
+    private fun scheduleTracerLoop() {
+        removeCallbacks(tracerLoopRunnable)
+        if (isChargingTracerLoopEnabled && isCharging && tracerAnimator?.isRunning != true) {
+            postDelayed(tracerLoopRunnable, TRACER_LOOP_DELAY_MS)
+        }
+    }
+
+    private fun startTracer(spark: Boolean) {
+        tracerAnimator?.cancel()
+        tracerSpark = spark
+        tracerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 800
+            interpolator = DecelerateInterpolator(1.3f)
+            addUpdateListener { animation ->
+                tracerFraction = animation.animatedFraction
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    tracerFraction = -1f
+                    invalidate()
+                    if (!cancelled) scheduleTracerLoop()
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    cancelled = true
+                    tracerFraction = -1f
+                }
+            })
+            start()
+        }
+    }
 
     private val revertChargingRunnable = Runnable {
         if (isChargingAnnounce) {
@@ -741,25 +918,8 @@ class DuoOverlayView(context: Context) : View(context) {
 
         updateActiveProgressMode()
 
-        tracerAnimator?.cancel()
-        tracerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 800
-            interpolator = DecelerateInterpolator(1.3f)
-            addUpdateListener { animation ->
-                tracerFraction = animation.animatedFraction
-                invalidate()
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    tracerFraction = -1f
-                    invalidate()
-                }
-                override fun onAnimationCancel(animation: android.animation.Animator) {
-                    tracerFraction = -1f
-                }
-            })
-            start()
-        }
+        removeCallbacks(tracerLoopRunnable)
+        startTracer(spark = true)
 
         postDelayed({
             if (isCharging) {
@@ -793,6 +953,7 @@ class DuoOverlayView(context: Context) : View(context) {
             isChargingThemeActive = false
             tracerAnimator?.cancel()
             tracerFraction = -1f
+            removeCallbacks(tracerLoopRunnable)
             removeCallbacks(revertChargingRunnable)
             updateActiveProgressMode()
             animateThemeChange()
@@ -803,6 +964,7 @@ class DuoOverlayView(context: Context) : View(context) {
                 animateThemeChange()
             }
             updateBatteryPercentageVisibility()
+            scheduleTracerLoop()
         }
     }
 
@@ -1205,6 +1367,13 @@ class DuoOverlayView(context: Context) : View(context) {
             return Triple(track, lowAccent, lowAccent)
         }
 
+        val matched = islandColor
+        if (matchIslandColors && matched != null) {
+            val trackAlpha = if (isDarkTheme) 90 else 110
+            val track = Color.argb(trackAlpha, Color.red(matched), Color.green(matched), Color.blue(matched))
+            return Triple(track, matched, matched)
+        }
+
         if (!useMaterialYouColors) {
             val isWhite = customColor == Color.WHITE || (Color.red(customColor) >= 250 && Color.green(customColor) >= 250 && Color.blue(customColor) >= 250)
             if (isWhite) {
@@ -1257,6 +1426,8 @@ class DuoOverlayView(context: Context) : View(context) {
             )
         }
     }
+
+    fun refreshColors() = animateThemeChange()
 
     private fun animateThemeChange() {
         themeAnimator?.cancel()
@@ -1327,11 +1498,21 @@ class DuoOverlayView(context: Context) : View(context) {
 
     private fun timeTextSize(): Float = (dotRadiusPx * 2.2f).coerceIn(12f * density, 15f * density) * timeTextScale
 
+    private val timeDigitBounds = android.graphics.Rect()
+
+    private fun timeBaselineOffset(textSize: Float): Float {
+        val previousSize = timePaint.textSize
+        timePaint.textSize = textSize
+        timePaint.getTextBounds("8", 0, 1, timeDigitBounds)
+        timePaint.textSize = previousSize
+        return timeDigitBounds.height() - arcThicknessPx / 2f
+    }
+
     private fun timeGapDegrees(): Float {
         if (currentTimeText.isEmpty()) return DEFAULT_BOTTOM_GAP
         val textSize = timeTextSize()
         val ringRadius = (cameraRadiusPx + 14f * density) * ringRadiusScale
-        val timeRadius = ringRadius + textSize * 0.45f
+        val timeRadius = ringRadius + timeBaselineOffset(textSize)
         val previousSize = timePaint.textSize
         timePaint.textSize = textSize
         val textWidth = timePaint.measureText(timeTemplate(currentTimeText))
@@ -1518,11 +1699,188 @@ class DuoOverlayView(context: Context) : View(context) {
         }
     }
 
+    private fun getBackdropArea(out: Rect): Boolean {
+        if (hasOwnBackdrop() || isScreenOff || shouldHideOverlay() || (cameraCenterX <= 0 && cameraCenterY <= 0)) return false
+        val radius = (cameraRadiusPx + 14f * density) * ringRadiusScale + arcThicknessPx / 2f
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        val x = location[0] + cameraCenterX
+        val y = location[1] + cameraCenterY + pullDownOffsetY
+        out.set((x - radius).toInt(), (y - radius).toInt(), (x + radius).toInt(), (y + radius).toInt())
+        return true
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (cameraCenterX <= 0 && cameraCenterY <= 0) return
         if (animatedVisibilityAlpha <= 0.005f) return
 
+        drawShadow(canvas)
+
+        val islandColor = islandOutlineColor
+        val hasOutline = isOutlineEnabled && outlineThicknessPx > 0f && outlineOpacity > 0f
+        if (islandColor != null || hasOutline) {
+            val cut = minOf(outlineCutFraction, com.sameerasw.essentials.island.ui.IslandSurfaceBridge.expansion)
+            if (cut <= 0f || !buildIslandPath(islandSurfacePath, if (islandColor != null) islandOutlineThicknessPx else 0f)) {
+                drawDuoOutline(canvas, islandColor != null)
+            } else {
+                canvas.save()
+                clipOut(canvas, islandSurfacePath)
+                drawDuoOutline(canvas, islandColor != null)
+                canvas.restore()
+                if (cut < 1f) {
+                    canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * (1f - cut)).toInt())
+                    canvas.clipPath(islandSurfacePath)
+                    drawDuoOutline(canvas, islandColor != null)
+                    canvas.restore()
+                }
+            }
+        }
+        drawIndicator(canvas)
+    }
+
+    private fun drawShadow(canvas: Canvas) {
+        val alpha = (255 * shadowOpacity * animatedVisibilityAlpha).toInt().coerceIn(0, 255)
+        if (!isShadowEnabled || alpha <= 0) return
+        val ring = (cameraRadiusPx + 14f * density) * ringRadiusScale * animatedScaleBounce * tapBounceScale
+        val stroke = if (hasElementStroke || islandOutlineColor != null) outlineThicknessPx else 0f
+        val radius = (ring + arcThicknessPx / 2f + stroke) * animatedVisibilityScale
+        val cx = cameraCenterX
+        val cy = cameraCenterY + pullDownOffsetY
+
+        canvas.save()
+        shadowHole.rewind()
+        shadowHole.addCircle(cx, cy, radius, Path.Direction.CW)
+        clipOut(canvas, shadowHole)
+        // Where the island casts its own shadow it covers its whole reach, so the two never stack
+        val reach = if (islandCastsShadow()) shadowBlurPx + shadowSpreadPx + abs(shadowOffsetYPx) else 0f
+        if (buildIslandPath(islandShadowPath, -reach)) clipOut(canvas, islandShadowPath)
+        val cast = radius + shadowSpreadPx
+        val castY = cy + shadowOffsetYPx
+        SoftRoundRect.draw(
+            canvas,
+            cx - cast, castY - cast, cx + cast, castY + cast,
+            corner = cast,
+            blur = shadowBlurPx * SHADOW_BLUR_SCALE,
+            color = ColorUtils.setAlphaComponent(shadowColor, alpha),
+        )
+        canvas.restore()
+    }
+
+    private fun islandCastsShadow(): Boolean {
+        val shownWhen = islandShadowWhen ?: return false
+        if (shownWhen == SettingsRepository.ISLAND_SHADOW_WHEN_ALWAYS) return true
+        val expanded = com.sameerasw.essentials.island.ui.IslandSurfaceBridge.expansion > 0f
+        return (shownWhen == SettingsRepository.ISLAND_SHADOW_WHEN_EXPANDED) == expanded
+    }
+
+    private fun drawDuoOutline(canvas: Canvas, matchIsland: Boolean) {
+        if (matchIsland) drawIslandDisc(canvas) else drawRingOutline(canvas)
+    }
+
+    private fun drawIslandDisc(canvas: Canvas) {
+        val ringRadius = (cameraRadiusPx + 14f * density) * ringRadiusScale * animatedScaleBounce * tapBounceScale
+        val radius = ringRadius + arcThicknessPx / 2f + outlineThicknessPx
+        islandDiscPaint.color = Color.BLACK
+        val islandFade = com.sameerasw.essentials.island.ui.IslandSurfaceBridge.outlineFade
+        val fullAlpha = 255 * animatedVisibilityAlpha * islandFade
+        if (buildIslandPath(islandBorderPath, 0f)) {
+            canvas.save()
+            clipOut(canvas, islandBorderPath)
+            drawDisc(canvas, radius, fullAlpha * outlineOpacity)
+            canvas.restore()
+            canvas.save()
+            canvas.clipPath(islandBorderPath)
+            drawDisc(canvas, radius, fullAlpha)
+            canvas.restore()
+        } else {
+            drawDisc(canvas, radius, fullAlpha * outlineOpacity)
+        }
+        val liveColor = com.sameerasw.essentials.island.ui.IslandSurfaceBridge.outlineColor ?: return
+        if (islandOutlineThicknessPx > 0f && Color.alpha(liveColor) > 0) {
+            canvas.save()
+            clipOutIslandInterior(canvas)
+            canvas.translate(cameraCenterX, cameraCenterY + pullDownOffsetY)
+            canvas.scale(animatedVisibilityScale, animatedVisibilityScale * pullDownStretchY)
+            islandStrokePaint.color = liveColor
+            islandStrokePaint.alpha = (Color.alpha(liveColor) * animatedVisibilityAlpha).toInt().coerceIn(0, 255)
+            islandStrokePaint.strokeWidth = islandOutlineThicknessPx
+            canvas.drawCircle(0f, 0f, radius - islandOutlineThicknessPx / 2f, islandStrokePaint)
+            canvas.restore()
+        }
+    }
+
+    private fun drawDisc(canvas: Canvas, radius: Float, alpha: Float) {
+        islandDiscPaint.alpha = alpha.toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(cameraCenterX, cameraCenterY + pullDownOffsetY)
+        canvas.scale(animatedVisibilityScale, animatedVisibilityScale * pullDownStretchY)
+        canvas.drawCircle(0f, 0f, radius, islandDiscPaint)
+        canvas.restore()
+    }
+
+    private fun clipOutIslandInterior(canvas: Canvas) {
+        if (buildIslandPath(islandClipPath, islandOutlineThicknessPx)) clipOut(canvas, islandClipPath)
+    }
+
+    private fun buildIslandPath(path: Path, inset: Float): Boolean {
+        val island = com.sameerasw.essentials.island.ui.IslandSurfaceBridge.bounds ?: return false
+        if (island.isEmpty) return false
+        getLocationInWindow(windowOffset)
+        islandInterior.set(
+            island.left - windowOffset[0] + inset,
+            island.top - windowOffset[1] + inset,
+            island.right - windowOffset[0] - inset,
+            island.bottom - windowOffset[1] - inset,
+        )
+        if (islandInterior.isEmpty) return false
+        val r = (com.sameerasw.essentials.island.ui.IslandSurfaceBridge.corner - inset).coerceAtLeast(0f)
+        path.rewind()
+        path.addRoundRect(islandInterior, r, r, Path.Direction.CW)
+        return true
+    }
+
+    private fun clipOut(canvas: Canvas, path: Path) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            canvas.clipOutPath(path)
+        } else {
+            @Suppress("DEPRECATION")
+            canvas.clipPath(path, android.graphics.Region.Op.DIFFERENCE)
+        }
+    }
+
+    private fun isLightColor(color: Int): Boolean =
+        (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0 > 0.45
+
+    private val hasElementStroke: Boolean
+        get() = isOutlineEnabled && outlineThicknessPx > 0f && outlineOpacity > 0f
+
+    private fun outlineTone(): Int =
+        when (outlineColorMode) {
+            1 -> Color.BLACK
+            2 -> Color.WHITE
+            else -> if (isLightColor(currentProgressColor)) Color.BLACK else Color.WHITE
+        }
+
+    private fun elementStrokeColor(fraction: Float): Int {
+        val tone = outlineTone()
+        val alpha = (255 * outlineOpacity * animatedVisibilityAlpha * fraction).toInt().coerceIn(0, 255)
+        return Color.argb(alpha, Color.red(tone), Color.green(tone), Color.blue(tone))
+    }
+
+    private fun drawRingOutline(canvas: Canvas) {
+        val ringRadius = (cameraRadiusPx + 14f * density) * ringRadiusScale * animatedScaleBounce * tapBounceScale
+        outlineBandPaint.color = outlineTone()
+        outlineBandPaint.alpha = (255 * outlineOpacity * animatedVisibilityAlpha).toInt().coerceIn(0, 255)
+        outlineBandPaint.strokeWidth = arcThicknessPx + outlineThicknessPx * 2f
+        canvas.save()
+        canvas.translate(cameraCenterX, cameraCenterY + pullDownOffsetY)
+        canvas.scale(animatedVisibilityScale, animatedVisibilityScale * pullDownStretchY)
+        canvas.drawCircle(0f, 0f, ringRadius, outlineBandPaint)
+        canvas.restore()
+    }
+
+    private fun drawIndicator(canvas: Canvas) {
         val baseRadius = (cameraRadiusPx + 14f * density) * ringRadiusScale * animatedScaleBounce * tapBounceScale
         arcBounds.set(
             cameraCenterX - baseRadius,
@@ -1540,13 +1898,10 @@ class DuoOverlayView(context: Context) : View(context) {
             canvas.scale(animatedVisibilityScale, animatedVisibilityScale * pullDownStretchY)
             canvas.translate(-cameraCenterX, -cameraCenterY)
 
-            val r = Color.red(currentProgressColor) / 255.0
-            val g = Color.green(currentProgressColor) / 255.0
-            val b = Color.blue(currentProgressColor) / 255.0
-            val isProgressLight = (0.299 * r + 0.587 * g + 0.114 * b) > 0.45
+            val isProgressLight = isLightColor(currentProgressColor)
             val contrastColor = if (isProgressLight) Color.BLACK else Color.WHITE
             val baseContrastAlpha = if (isProgressLight) 24 else 28
-            val contrastAlpha = (baseContrastAlpha * effectiveRingAlpha).toInt()
+            val contrastAlpha = if (isOutlineEnabled) 0 else (baseContrastAlpha * effectiveRingAlpha).toInt()
 
         val bpFraction = animatedBatteryPercentageFraction
         val isSplitBatteryActive = (bpFraction > 0.001f || isBatteryPercentageActive()) && animatedCustomFraction < 0.5f && showBattery
@@ -1663,7 +2018,13 @@ class DuoOverlayView(context: Context) : View(context) {
                 val saveText = canvas.save()
                 canvas.scale(textScale, textScale, cameraCenterX, actualCenterY)
 
-                if (useUniversalContrast && contrastAlpha > 0) {
+                if (hasElementStroke) {
+                    contrastBatteryTextPaint.color = elementStrokeColor(textAlpha)
+                    contrastBatteryTextPaint.style = Paint.Style.STROKE
+                    contrastBatteryTextPaint.strokeJoin = Paint.Join.ROUND
+                    contrastBatteryTextPaint.strokeWidth = outlineThicknessPx * 2f
+                    canvas.drawText(batteryText, cameraCenterX, baselineY, contrastBatteryTextPaint)
+                } else if (useUniversalContrast && contrastAlpha > 0) {
                     contrastBatteryTextPaint.color = Color.argb(
                         (contrastAlpha * textAlpha).toInt().coerceIn(0, 255),
                         Color.red(contrastColor),
@@ -1721,16 +2082,18 @@ class DuoOverlayView(context: Context) : View(context) {
 
         if (tracerFraction in 0f..1f) {
             val t = tracerFraction
-            val headAngle = animatedStartAngle + t * 360f
+            val clipped = !tracerSpark
             val tailSpan = (20f + 48f * sin(t * Math.PI.toFloat())).coerceIn(16f, 68f)
-            val tracerStartAngle = headAngle - tailSpan
+            val headAngle = animatedStartAngle + t * (if (clipped) animatedTotalSweep + tailSpan else 360f)
+            val tracerStartAngle = if (clipped) maxOf(headAngle - tailSpan, animatedStartAngle) else headAngle - tailSpan
+            val tracerSweep = if (clipped) minOf(headAngle, animatedStartAngle + animatedTotalSweep) - tracerStartAngle else tailSpan
             val tracerAlpha = when {
                 t < 0.12f -> t / 0.12f
                 t > 0.82f -> (1f - t) / 0.18f
                 else -> 1.0f
             }.coerceIn(0f, 1f) * animatedVisibilityAlpha
 
-            if (tracerAlpha > 0.01f) {
+            if (tracerAlpha > 0.01f && tracerSweep > 0f) {
                 if (useUniversalContrast && contrastAlpha > 0) {
                     val shadowAlpha = (contrastAlpha * tracerAlpha).toInt().coerceIn(0, 255)
                     contrastTracerPaint.color = Color.argb(
@@ -1739,7 +2102,7 @@ class DuoOverlayView(context: Context) : View(context) {
                         Color.green(contrastColor),
                         Color.blue(contrastColor)
                     )
-                    canvas.drawArc(arcBounds, tracerStartAngle, tailSpan, false, contrastTracerPaint)
+                    canvas.drawArc(arcBounds, tracerStartAngle, tracerSweep, false, contrastTracerPaint)
                 }
 
                 val adjustedChargeColor = if (isChargingColorAuto) {
@@ -1759,7 +2122,7 @@ class DuoOverlayView(context: Context) : View(context) {
                     Color.blue(adjustedChargeColor)
                 )
                 tracerPaint.color = beamColor
-                canvas.drawArc(arcBounds, tracerStartAngle, tailSpan, false, tracerPaint)
+                canvas.drawArc(arcBounds, tracerStartAngle, tracerSweep, false, tracerPaint)
 
                 val headRad = Math.toRadians(headAngle.toDouble())
                 val sparkX = (cameraCenterX + baseRadius * cos(headRad)).toFloat()
@@ -1767,7 +2130,7 @@ class DuoOverlayView(context: Context) : View(context) {
                 val sparkPaint = dotPaint.apply {
                     color = Color.argb((255 * tracerAlpha).toInt(), 255, 255, 255)
                 }
-                canvas.drawCircle(sparkX, sparkY, (arcThicknessPx / 2f + 0.6f * density) * tracerAlpha, sparkPaint)
+                if (tracerSpark) canvas.drawCircle(sparkX, sparkY, (arcThicknessPx / 2f + 0.6f * density) * tracerAlpha, sparkPaint)
             }
         }
 
@@ -1790,7 +2153,10 @@ class DuoOverlayView(context: Context) : View(context) {
                 val dotOpacity = (0.22f + 0.78f * dotActiveFraction) * effectiveDotAlpha * animatedVisibilityAlpha
                 dotPaint.color = Color.argb((baseAlpha * dotOpacity).toInt(), red, green, blue)
 
-                if (useUniversalContrast && contrastAlpha > 0) {
+                if (hasElementStroke) {
+                    contrastDotPaint.color = elementStrokeColor(effectiveDotAlpha)
+                    canvas.drawCircle(dotX, dotY, (dotRadiusPx + outlineThicknessPx) * effectiveDotAlpha, contrastDotPaint)
+                } else if (useUniversalContrast && contrastAlpha > 0) {
                     val shadowAlpha = (contrastAlpha * effectiveDotAlpha).toInt().coerceIn(0, 255)
                     contrastDotPaint.color = Color.argb(
                         shadowAlpha,
@@ -1874,7 +2240,7 @@ class DuoOverlayView(context: Context) : View(context) {
             timePaint.textSize = calculatedTextSize
             contrastTimePaint.textSize = calculatedTextSize
 
-            val timeRadius = baseRadius + (calculatedTextSize * 0.45f)
+            val timeRadius = baseRadius + timeBaselineOffset(calculatedTextSize)
             timeArcBounds.set(
                 cameraCenterX - timeRadius,
                 cameraCenterY - timeRadius,
@@ -1885,7 +2251,11 @@ class DuoOverlayView(context: Context) : View(context) {
             timePath.reset()
             timePath.addArc(timeArcBounds, 90f + timeGap / 2f, -timeGap)
 
-            if (useUniversalContrast && contrastAlpha > 0) {
+            if (hasElementStroke) {
+                contrastTimePaint.color = elementStrokeColor(effectiveTimeAlpha)
+                contrastTimePaint.strokeWidth = outlineThicknessPx * 2f
+                canvas.drawTextOnPath(currentTimeText, timePath, 0f, 0f, contrastTimePaint)
+            } else if (useUniversalContrast && contrastAlpha > 0) {
                 val shadowAlpha = (contrastAlpha * effectiveTimeAlpha).toInt().coerceIn(0, 255)
                 contrastTimePaint.color = Color.argb(
                     shadowAlpha,
@@ -1911,7 +2281,10 @@ class DuoOverlayView(context: Context) : View(context) {
                 val iconCenterY = (cameraCenterY + (baseRadius + downwardOffset) * sin(angleRad)).toFloat()
 
                 if (iconRadius > 1f) {
-                    if (useUniversalContrast && contrastAlpha > 0) {
+                    if (hasElementStroke) {
+                        contrastIconPaint.color = elementStrokeColor(animatedCustomFraction)
+                        canvas.drawCircle(iconCenterX, iconCenterY, iconRadius + outlineThicknessPx, contrastIconPaint)
+                    } else if (useUniversalContrast && contrastAlpha > 0) {
                         val iconShadowAlpha = (contrastAlpha * animatedCustomFraction).toInt().coerceIn(0, 255)
                         contrastIconPaint.color = Color.argb(
                             iconShadowAlpha,
@@ -1972,6 +2345,7 @@ class DuoOverlayView(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateMediaArtSpin()
+        scheduleTracerLoop()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -1988,14 +2362,15 @@ class DuoOverlayView(context: Context) : View(context) {
         super.onDetachedFromWindow()
         removeCallbacks(revertChargingRunnable)
         removeCallbacks(revertInteractiveRunnable)
+        removeCallbacks(tracerLoopRunnable)
         mediaArtSpinAnimator?.cancel()
         mediaArtSpinAnimator = null
         tracerAnimator?.cancel()
-        progressAnimator?.cancel()
-        signalAnimator?.cancel()
-        layoutAnimator?.cancel()
-        scaleAnimator?.cancel()
-        themeAnimator?.cancel()
+        progressAnimator?.end()
+        signalAnimator?.end()
+        layoutAnimator?.end()
+        scaleAnimator?.end()
+        themeAnimator?.end()
         visibilityAnimator?.cancel()
         tapAnimator?.cancel()
         pullDownAnimator?.cancel()

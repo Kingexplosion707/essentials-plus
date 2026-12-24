@@ -57,8 +57,11 @@ import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import com.sameerasw.essentials.ui.core.sheets.HideStatusBarInfoBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.PermissionItem
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.linkKey
 import com.sameerasw.essentials.utils.HapticUtil
+import com.sameerasw.essentials.utils.PermissionUtils
 import com.sameerasw.essentials.viewmodels.MainViewModel
 import com.sameerasw.essentials.viewmodels.StatusBarIconViewModel
 
@@ -79,6 +82,10 @@ fun StatusBarIconSettingsUI(
 
     var showPermissionSheet by remember { mutableStateOf(false) }
     var showAdvancedPermissionSheet by remember { mutableStateOf(false) }
+    var showLauncherPermissionSheet by remember { mutableStateOf(false) }
+    val useUsageAccess = mainViewModel.isUseUsageAccess.value
+    val isAppDetectionGranted =
+        if (useUsageAccess) mainViewModel.isUsageStatsPermissionGranted.value else mainViewModel.isAccessibilityEnabled.value
     var showHideStatusBarInfo by remember { mutableStateOf(false) }
 
     // Refresh permission state when composable is shown
@@ -146,6 +153,44 @@ fun StatusBarIconSettingsUI(
         )
     }
 
+    if (showLauncherPermissionSheet) {
+        PermissionsBottomSheet(
+            onDismissRequest = { showLauncherPermissionSheet = false },
+            featureTitle = R.string.hide_clock_on_launcher_title,
+            permissions =
+                listOf(
+                    PermissionItem(
+                        iconRes = R.drawable.rounded_adb_24,
+                        title = R.string.perm_shizuku_title,
+                        description = R.string.perm_shizuku_desc,
+                        dependentFeatures = listOf(R.string.hide_clock_on_launcher_title),
+                        actionLabel = R.string.perm_shizuku_install_action,
+                        action = {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/rushiranpise/Shizuku-Next")),
+                            )
+                        },
+                        isGranted = viewModel.isShellPermissionGranted.value,
+                    ),
+                    PermissionItem(
+                        iconRes = if (useUsageAccess) R.drawable.rounded_data_usage_24 else R.drawable.rounded_accessibility_new_24,
+                        title = if (useUsageAccess) R.string.perm_usage_stats_title else R.string.perm_accessibility_title,
+                        description = if (useUsageAccess) R.string.perm_usage_stats_desc_app_lock else R.string.perm_accessibility_desc_common,
+                        dependentFeatures = listOf(R.string.hide_clock_on_launcher_title),
+                        actionLabel = if (isAppDetectionGranted) R.string.perm_action_granted else R.string.perm_action_enable,
+                        action = {
+                            if (useUsageAccess) {
+                                PermissionUtils.openUsageStatsSettings(context)
+                            } else {
+                                PermissionUtils.openAccessibilitySettings(context)
+                            }
+                        },
+                        isGranted = isAppDetectionGranted,
+                    ),
+                ),
+        )
+    }
+
     // Categorized icons
     val categories =
         listOf(
@@ -172,6 +217,7 @@ fun StatusBarIconSettingsUI(
                     HapticUtil.performVirtualKeyHaptic(view)
                     mainViewModel.setStatusBarIconControlEnabled(checked, context)
                 },
+                modifier = Modifier.highlight("feat_statusbar_icons_title", highlightSetting),
             )
         }
 
@@ -209,11 +255,9 @@ fun StatusBarIconSettingsUI(
                                         ?.takeIf { Build.VERSION.SDK_INT >= icon.infoMinSdk }
                                         ?.let { stringResource(it) },
                                 modifier =
-                                    Modifier.highlight(
-                                        highlightSetting ==
-                                            context.getString(
-                                                icon.displayNameRes,
-                                            ),
+                                    Modifier.linkKey(icon.id).highlight(
+                                        highlightSetting == icon.id ||
+                                            highlightSetting == context.getString(icon.displayNameRes),
                                     ),
                             )
                         }
@@ -243,13 +287,13 @@ fun StatusBarIconSettingsUI(
                         viewModel.setSmartWiFiEnabled(isChecked, context)
                     },
                     enabled = isPermissionGranted && viewModel.isMobileDataVisible.value,
-                    modifier = Modifier.highlight(highlightSetting == "smart_wifi"),
+                    modifier = Modifier.highlight("smart_wifi", highlightSetting),
                 )
 
                 Box(
                     modifier =
                         Modifier
-                            .highlight(highlightSetting == "smart_data")
+                            .highlight("smart_data", highlightSetting)
                             .clickable {
                                 HapticUtil.performUIHaptic(view)
                                 val hasPermission =
@@ -299,6 +343,7 @@ fun StatusBarIconSettingsUI(
                                 showPermissionSheet = true
                             }
                         },
+                        modifier = Modifier.highlight("smart_data_title", highlightSetting),
                     )
 
                     val isSwitchDisabled =
@@ -377,76 +422,73 @@ fun StatusBarIconSettingsUI(
                         viewModel.setClockSecondsEnabled(checked, context)
                     },
                     enabled = isPermissionGranted,
-                    modifier = Modifier.highlight(highlightSetting == "clock_seconds"),
+                    modifier = Modifier.highlight("clock_seconds", highlightSetting),
                 )
 
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .background(
+                CopyLinkHost(modifier = Modifier.fillMaxWidth().background(
                                 color = MaterialTheme.colorScheme.surfaceBright,
                                 shape =
                                     androidx.compose.foundation.shape.RoundedCornerShape(
                                         MaterialTheme.shapes.extraSmall.bottomEnd,
                                     ),
-                            ).highlight(highlightSetting == "clock_position"),
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp, start = 20.dp, end = 16.dp, bottom = 2.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        TranslatableText(
-                            stringResId = R.string.stb_clock_position,
-                            style = MaterialTheme.typography.titleSmall,
-                            color =
-                                if (isPermissionGranted) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(
-                                        alpha = 0.38f,
-                                    )
-                                },
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        val clockPositionInfo = stringResource(R.string.stb_info_not_effective)
-                        IconButton(
-                            onClick = {
-                                HapticUtil.performVirtualKeyHaptic(view)
-                                Toast.makeText(context, clockPositionInfo, Toast.LENGTH_LONG).show()
-                            },
-                            modifier = Modifier.size(36.dp),
+                            ).highlight("clock_position", highlightSetting)) {
+                    Column() {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp, start = 20.dp, end = 16.dp, bottom = 2.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.rounded_info_24),
-                                contentDescription = clockPositionInfo,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            TranslatableText(
+                                stringResId = R.string.stb_clock_position,
+                                style = MaterialTheme.typography.titleSmall,
+                                color =
+                                    if (isPermissionGranted) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = 0.38f,
+                                        )
+                                    },
                             )
-                        }
-                    }
-                    SegmentedPicker(
-                        items = listOf(1, 2, 3),
-                        selectedItem = viewModel.clockPosition.value,
-                        onItemSelected = { pos ->
-                            viewModel.setClockPosition(pos, context)
-                        },
-                        labelProvider = { pos ->
-                            when (pos) {
-                                1 -> context.getString(R.string.stb_clock_position_left)
-                                2 -> context.getString(R.string.stb_clock_position_center)
-                                3 -> context.getString(R.string.stb_clock_position_right)
-                                else -> ""
+                            Spacer(modifier = Modifier.weight(1f))
+                            val clockPositionInfo = stringResource(R.string.stb_info_not_effective)
+                            IconButton(
+                                onClick = {
+                                    HapticUtil.performVirtualKeyHaptic(view)
+                                    Toast.makeText(context, clockPositionInfo, Toast.LENGTH_LONG).show()
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.rounded_info_24),
+                                    contentDescription = clockPositionInfo,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .then(if (!isPermissionGranted) Modifier.alpha(0.5f) else Modifier),
-                    )
+                        }
+                        SegmentedPicker(
+                            items = listOf(1, 2, 3),
+                            selectedItem = viewModel.clockPosition.value,
+                            onItemSelected = { pos ->
+                                viewModel.setClockPosition(pos, context)
+                            },
+                            labelProvider = { pos ->
+                                when (pos) {
+                                    1 -> context.getString(R.string.stb_clock_position_left)
+                                    2 -> context.getString(R.string.stb_clock_position_center)
+                                    3 -> context.getString(R.string.stb_clock_position_right)
+                                    else -> ""
+                                }
+                            },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(if (!isPermissionGranted) Modifier.alpha(0.5f) else Modifier).highlight("stb_info_not_effective_picker", highlightSetting),
+                        )
+                    }
                 }
 
                 IconToggleItem(
@@ -457,85 +499,78 @@ fun StatusBarIconSettingsUI(
                         viewModel.setPrivacyChipEnabled(checked, context)
                     },
                     enabled = isPermissionGranted,
-                    modifier = Modifier.highlight(highlightSetting == "privacy_chip"),
+                    modifier = Modifier.highlight("privacy_chip", highlightSetting),
                 )
 
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .background(
+                CopyLinkHost(modifier = Modifier.fillMaxWidth().background(
                                 color = MaterialTheme.colorScheme.surfaceBright,
                                 shape =
                                     androidx.compose.foundation.shape.RoundedCornerShape(
                                         MaterialTheme.shapes.extraSmall.bottomEnd,
                                     ),
-                            ).highlight(highlightSetting == "battery_percentage"),
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp, start = 20.dp, end = 16.dp, bottom = 2.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        TranslatableText(
-                            stringResId = R.string.stb_battery_percentage,
-                            style = MaterialTheme.typography.titleSmall,
-                            color =
-                                if (batteryPermissionGranted) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(
-                                        alpha = 0.38f,
-                                    )
-                                },
-                        )
-                        if (!viewModel.isShellPermissionGranted.value) {
-                            Spacer(modifier = Modifier.weight(1f))
+                            ).highlight("battery_percentage", highlightSetting)) {
+                    Column() {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp, start = 20.dp, end = 16.dp, bottom = 2.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
                             TranslatableText(
-                                stringResId = R.string.req_shizuku,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
+                                stringResId = R.string.stb_battery_percentage,
+                                style = MaterialTheme.typography.titleSmall,
+                                color =
+                                    if (batteryPermissionGranted) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = 0.38f,
+                                        )
+                                    },
                             )
-                        }
-                    }
-                    SegmentedPicker(
-                        items = listOf(0, 1, 2), // 0: Never, 1: Always, 2: Charging
-                        selectedItem = viewModel.batteryPercentageMode.value,
-                        onItemSelected = { mode ->
-                            viewModel.setBatteryPercentageMode(mode, context)
-                        },
-                        labelProvider = { mode ->
-                            when (mode) {
-                                0 -> context.getString(R.string.stb_battery_percentage_never)
-                                1 -> context.getString(R.string.stb_battery_percentage_always)
-                                2 -> context.getString(R.string.stb_battery_percentage_charging)
-                                else -> ""
+                            if (!viewModel.isShellPermissionGranted.value) {
+                                Spacer(modifier = Modifier.weight(1f))
+                                TranslatableText(
+                                    stringResId = R.string.req_shizuku,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
                             }
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .then(if (!batteryPermissionGranted) Modifier.alpha(0.5f) else Modifier),
-                    )
+                        }
+                        SegmentedPicker(
+                            items = listOf(0, 1, 2), // 0: Never, 1: Always, 2: Charging
+                            selectedItem = viewModel.batteryPercentageMode.value,
+                            onItemSelected = { mode ->
+                                viewModel.setBatteryPercentageMode(mode, context)
+                            },
+                            labelProvider = { mode ->
+                                when (mode) {
+                                    0 -> context.getString(R.string.stb_battery_percentage_never)
+                                    1 -> context.getString(R.string.stb_battery_percentage_always)
+                                    2 -> context.getString(R.string.stb_battery_percentage_charging)
+                                    else -> ""
+                                }
+                            },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(if (!batteryPermissionGranted) Modifier.alpha(0.5f) else Modifier).highlight("req_shizuku_picker", highlightSetting),
+                        )
+                    }
                 }
             }
 
             // Reset All Icons Button
-            Button(
-                onClick = {
-                    HapticUtil.performVirtualKeyHaptic(view)
-                    viewModel.resetAllIcons(context)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp)
-                        .highlight(highlightSetting == "reset_icons"),
-                enabled = isPermissionGranted,
-            ) {
-                TranslatableText(R.string.action_reset_all_icons)
+            CopyLinkHost(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).highlight("reset_icons", highlightSetting)) {
+                Button(
+                    onClick = {
+                        HapticUtil.performVirtualKeyHaptic(view)
+                        viewModel.resetAllIcons(context)
+                    },                enabled = isPermissionGranted,
+                ) {
+                    TranslatableText(R.string.action_reset_all_icons)
+                }
             }
         }
 
@@ -577,7 +612,7 @@ fun StatusBarIconSettingsUI(
                         showAdvancedPermissionSheet = true
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "hide_system_icons"),
+                modifier = Modifier.highlight("hide_system_icons", highlightSetting),
             )
 
             IconToggleItem(
@@ -602,7 +637,7 @@ fun StatusBarIconSettingsUI(
                         showAdvancedPermissionSheet = true
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "hide_system_icons_locked"),
+                modifier = Modifier.highlight("hide_system_icons_locked", highlightSetting),
             )
 
             IconToggleItem(
@@ -628,7 +663,22 @@ fun StatusBarIconSettingsUI(
                         showAdvancedPermissionSheet = true
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "hide_clock"),
+                modifier = Modifier.highlight("hide_clock", highlightSetting),
+            )
+
+            IconToggleItem(
+                iconRes = R.drawable.rounded_home_24,
+                title = stringResource(R.string.hide_clock_on_launcher_title),
+                isChecked = viewModel.isHideClockOnLauncherEnabled.value,
+                onCheckedChange = { checked ->
+                    HapticUtil.performVirtualKeyHaptic(view)
+                    if (checked && (!isAdvancedEnabled || !isAppDetectionGranted)) {
+                        showLauncherPermissionSheet = true
+                    } else {
+                        viewModel.setHideClockOnLauncherEnabled(context, checked)
+                    }
+                },
+                modifier = Modifier.highlight("hide_clock_on_launcher", highlightSetting),
             )
 
             IconToggleItem(
@@ -654,7 +704,7 @@ fun StatusBarIconSettingsUI(
                         showAdvancedPermissionSheet = true
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "hide_notifications"),
+                modifier = Modifier.highlight("hide_notifications", highlightSetting),
             )
         }
 
@@ -683,7 +733,7 @@ fun StatusBarIconSettingsUI(
                         mainViewModel.setIslandHideStatusBarInsets(checked, context)
                     }
                 },
-                modifier = Modifier.highlight(highlightSetting == "island_hide_status_bar_insets"),
+                modifier = Modifier.highlight("island_hide_status_bar_insets", highlightSetting),
             )
         }
 

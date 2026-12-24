@@ -50,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -104,6 +107,7 @@ import com.sameerasw.essentials.island.ui.islandTextColor
 import com.sameerasw.essentials.island.ui.components.CameraRow
 import com.sameerasw.essentials.island.ui.components.ConnectedTextLabel
 import com.sameerasw.essentials.island.ui.components.IslandBitmap
+import com.sameerasw.essentials.island.ui.components.forContent
 
 @Composable
 fun NotificationExpanded(
@@ -111,6 +115,7 @@ fun NotificationExpanded(
     sender: String,
     message: String,
     showGlow: Boolean,
+    showTime: Boolean,
     onAction: (NotificationActionItem) -> Unit,
     onReply: (NotificationActionItem, String) -> Unit,
     scope: IslandExpandedScope,
@@ -146,12 +151,18 @@ fun NotificationExpanded(
             Column(Modifier.weight(1f, fill = false)) {
                 Spacer(Modifier.height(spec.expandedTopPadding))
                 scope.CameraRow(
-                    horizontalPadding = spec.contentGap + spec.expandedCorner * 0.35f,
                     title = sender,
                     start = {
                         IslandBitmap(alert.chatIcon ?: alert.appIcon ?: alert.icon, spec.cellSize, fallbackRes = R.drawable.rounded_notifications_unread_24)
                     },
                     end = {
+                        if (showTime) {
+                            Text(
+                                text = rememberTimeAgo(alert.timestamp),
+                                style = IslandTextStyles.body.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                            )
+                        }
                         val appIcon = alert.appIcon
                         if (alert.chatIcon != null && appIcon != null) {
                             IslandBitmap(appIcon, spec.cellSize, circle = true)
@@ -163,7 +174,7 @@ fun NotificationExpanded(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = message,
-                        style = IslandTextStyles.body.copy(color = islandTextColor(), fontSize = 15.sp, lineHeight = 20.sp),
+                        style = IslandTextStyles.body.copy(color = islandTextColor(), fontSize = 15.sp, lineHeight = 20.sp).forContent(message),
                         maxLines = 20,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = sidePadding),
@@ -399,3 +410,22 @@ private fun ReplyInput(
 private val ACTION_HEIGHT = 44.dp
 private val IME_MARGIN = 12.dp
 private val REPLY_HEIGHT = 52.dp
+
+@Composable
+internal fun rememberTimeAgo(timestamp: Long): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(timestamp) {
+        while (true) {
+            delay(15_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val minutes = ((now - timestamp) / 60_000L).coerceAtLeast(0)
+    val hours = minutes / 60
+    return when {
+        minutes < 1 -> stringResource(R.string.island_time_ago_now)
+        minutes < 60 -> stringResource(R.string.island_time_ago_min, minutes.toInt())
+        hours <= 30 -> stringResource(R.string.island_time_ago_hr, hours.toInt())
+        else -> stringResource(R.string.island_time_ago_day, (hours / 24).toInt())
+    }
+}

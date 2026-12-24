@@ -11,7 +11,9 @@ package com.sameerasw.essentials.domain.registry
 
 import com.sameerasw.essentials.ui.features.display.ISLAND_BEHAVIOR_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_DURATION_FEATURE_ID
+import com.sameerasw.essentials.ui.features.display.ISLAND_BRIEF_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_INTERACTIONS_FEATURE_ID
+import com.sameerasw.essentials.ui.features.display.ISLAND_MEDIA_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_NOTIFICATIONS_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_PLACEMENT_FEATURE_ID
 import com.sameerasw.essentials.ui.features.display.ISLAND_VISUALS_FEATURE_ID
@@ -20,12 +22,14 @@ import android.content.Intent
 import android.os.Build
 import com.sameerasw.essentials.EssentialsApp
 import com.sameerasw.essentials.FeatureSettingsActivity
+import com.sameerasw.essentials.BuildConfig
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.controller.CaffeinateController
 import com.sameerasw.essentials.domain.model.Feature
 import com.sameerasw.essentials.domain.model.SearchSetting
 import com.sameerasw.essentials.domain.model.SystemShortcutsState
+import com.sameerasw.essentials.liveupdates.LiveUpdatesNotifier
 import com.sameerasw.essentials.ui.activities.PixelSearchbarSettingsActivity
 import com.sameerasw.essentials.ui.activities.WatermarkActivity
 import com.sameerasw.essentials.ui.features.consciousgate.CONSCIOUS_GATE_FEATURE_ID
@@ -354,7 +358,7 @@ object FeatureRegistry {
                 parentFeatureId = "Display",
                 animationRes = R.raw.aod_animation,
             ) {
-                override fun isEnabled(viewModel: MainViewModel) = viewModel.isAmbientMusicGlanceEnabled.value
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.ambientGlance.enabled.value
 
                 override fun isToggleEnabled(
                     viewModel: MainViewModel,
@@ -365,7 +369,7 @@ object FeatureRegistry {
                     viewModel: MainViewModel,
                     context: Context,
                     enabled: Boolean,
-                ) = viewModel.setAmbientMusicGlanceEnabled(enabled)
+                ) = viewModel.ambientGlance.setEnabled(enabled)
             },
             object : Feature(
                 id = "Always on Display",
@@ -585,6 +589,25 @@ object FeatureRegistry {
                     context: Context,
                     enabled: Boolean,
                 ) = viewModel.setWirelessDisplayCertificationEnabled(enabled, context)
+            },
+            object : Feature(
+                id = "Stay on weak Wi-Fi",
+                title = R.string.feat_stay_on_weak_wifi_title,
+                iconRes = R.drawable.rounded_wifi_24,
+                category = R.string.cat_connectivity,
+                description = R.string.feat_stay_on_weak_wifi_desc,
+                aboutDescription = R.string.about_desc_stay_on_weak_wifi,
+                permissionKeys = listOf("SHIZUKU"),
+                parentFeatureId = "Networks",
+                hasMoreSettings = false,
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.isStayOnWeakWifiEnabled.value
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) = viewModel.setStayOnWeakWifiEnabled(enabled)
             },
             object : Feature(
                 id = "SIM names",
@@ -849,6 +872,16 @@ object FeatureRegistry {
                             "island_show_hotspot",
                         ),
                         SearchSetting(
+                            R.string.island_show_device_state_title,
+                            R.string.island_device_state_desc,
+                            "island_show_device_state",
+                        ),
+                        SearchSetting(
+                            R.string.island_show_starlink_title,
+                            R.string.island_starlink_desc,
+                            "island_show_starlink",
+                        ),
+                        SearchSetting(
                             R.string.feat_caffeinate_title,
                             R.string.caffeinate_notification_desc,
                             "island_show_caffeinate",
@@ -909,24 +942,14 @@ object FeatureRegistry {
                             "island_notif_hub",
                         ),
                         SearchSetting(
+                            R.string.island_notif_force_dismiss_on_open,
+                            R.string.island_notif_hub_title,
+                            "island_notif_hub",
+                        ),
+                        SearchSetting(
                             R.string.island_show_calls_title,
                             R.string.island_call_incoming,
                             "island_show_calls",
-                        ),
-                        SearchSetting(
-                            R.string.island_media_peek_song_change_title,
-                            R.string.island_media_peek_song_change_desc,
-                            "island_media_peek_song_change",
-                        ),
-                        SearchSetting(
-                            R.string.island_media_show_previous_title,
-                            R.string.duo_show_media_title,
-                            "island_media_show_previous",
-                        ),
-                        SearchSetting(
-                            R.string.island_media_show_like_title,
-                            R.string.duo_show_media_title,
-                            "island_media_show_like",
                         ),
                         SearchSetting(
                             R.string.island_show_on_update_title,
@@ -968,6 +991,11 @@ object FeatureRegistry {
                             "island_max_width",
                         ),
                         SearchSetting(
+                            R.string.island_peek_width_title,
+                            R.string.island_section_placement,
+                            "island_peek_width",
+                        ),
+                        SearchSetting(
                             R.string.island_camera_position_title,
                             R.string.island_camera_position_center,
                             "island_camera_position",
@@ -981,6 +1009,21 @@ object FeatureRegistry {
                             R.string.island_expanded_scale_title,
                             R.string.island_expanded_scale_desc,
                             "island_expanded_scale",
+                        ),
+                        SearchSetting(
+                            R.string.island_carousel_scale_title,
+                            R.string.island_carousel_scale_title,
+                            "island_carousel_scale",
+                        ),
+                        SearchSetting(
+                            R.string.island_secondary_bubble_title,
+                            R.string.island_section_placement,
+                            "island_secondary_bubble",
+                        ),
+                        SearchSetting(
+                            R.string.island_move_live_activities_search_title,
+                            R.string.island_secondary_bubble_title,
+                            "island_move_live_activities",
                         ),
                     ),
             ) {
@@ -1007,6 +1050,11 @@ object FeatureRegistry {
                             R.string.island_balance_compact_title,
                             R.string.island_section_visuals,
                             "island_balance_compact",
+                        ),
+                        SearchSetting(
+                            R.string.island_persistent_order_title,
+                            R.string.island_section_visuals,
+                            "island_persistent_order",
                         ),
                     ),
             ) {
@@ -1048,19 +1096,24 @@ object FeatureRegistry {
                 searchableSettings =
                     listOf(
                         SearchSetting(
+                            R.string.island_notif_condensed_info_title,
+                            R.string.island_notif_peek_style_search_desc,
+                            "island_notif_peek_style",
+                        ),
+                        SearchSetting(
+                            R.string.island_inline_peek_title,
+                            R.string.island_inline_peek_info,
+                            "island_inline_peek",
+                        ),
+                        SearchSetting(
                             R.string.island_suppress_system_heads_up_title,
                             R.string.island_suppress_system_heads_up_desc,
                             "island_suppress_system_heads_up",
                         ),
                         SearchSetting(
-                            R.string.island_line_peek_title,
-                            R.string.island_line_peek_desc,
-                            "island_line_stage_enabled",
-                        ),
-                        SearchSetting(
+                            R.string.island_swipe_switch_bubbles_title,
                             R.string.island_secondary_bubble_title,
-                            R.string.island_section_behavior,
-                            "island_secondary_bubble",
+                            "island_swipe_switch_bubbles",
                         ),
                     ),
             ) {
@@ -1084,6 +1137,11 @@ object FeatureRegistry {
                 searchableSettings =
                     listOf(
                         SearchSetting(
+                            R.string.island_dismissible_title,
+                            R.string.island_section_interactions,
+                            "island_dismissible",
+                        ),
+                        SearchSetting(
                             R.string.island_dismiss_direction_title,
                             R.string.island_section_interactions,
                             "island_dismiss_direction",
@@ -1097,6 +1155,128 @@ object FeatureRegistry {
                             R.string.island_dismiss_on_outside_title,
                             R.string.island_section_interactions,
                             "island_dismiss_on_outside",
+                        ),
+                        SearchSetting(
+                            R.string.island_gesture_hints_title,
+                            R.string.island_section_interactions,
+                            "island_gesture_hints",
+                        ),
+                    ),
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = true
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) {}
+            },
+            object : Feature(
+                id = ISLAND_BRIEF_FEATURE_ID,
+                title = R.string.island_brief_title,
+                iconRes = R.drawable.rounded_calendar_today_24,
+                category = R.string.cat_interface,
+                description = R.string.island_brief_desc,
+                showToggle = false,
+                parentFeatureId = "Island",
+                isVisibleInMain = false,
+                searchableSettings =
+                    listOf(
+                        SearchSetting(
+                            R.string.island_brief_app_search_title,
+                            R.string.island_brief_options_title,
+                            "island_brief_app_search",
+                        ),
+                        SearchSetting(
+                            R.string.island_brief_sections_title,
+                            R.string.island_brief_options_title,
+                            "island_brief_section_order",
+                        ),
+                    ),
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = true
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) {}
+            },
+            object : Feature(
+                id = ISLAND_MEDIA_FEATURE_ID,
+                title = R.string.duo_show_media_title,
+                iconRes = R.drawable.rounded_motion_play_24,
+                category = R.string.cat_interface,
+                description = R.string.duo_show_media_title,
+                showToggle = false,
+                parentFeatureId = "Island",
+                isVisibleInMain = false,
+                searchableSettings =
+                    listOf(
+                        SearchSetting(
+                            R.string.island_media_player_style_title,
+                            R.string.duo_show_media_title,
+                            "island_media_player_style",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_peek_song_change_title,
+                            R.string.duo_show_media_title,
+                            "island_media_peek_song_change",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_keep_when_paused_title,
+                            R.string.duo_show_media_title,
+                            "island_media_keep_when_paused",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_use_art_color_title,
+                            R.string.duo_show_media_title,
+                            "island_media_use_art_color",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_keep_expanded_title,
+                            R.string.duo_show_media_title,
+                            "island_media_keep_expanded",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_show_previous_title,
+                            R.string.duo_show_media_title,
+                            "island_media_show_previous",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_show_like_title,
+                            R.string.duo_show_media_title,
+                            "island_media_show_like",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_button_shuffle_title,
+                            R.string.duo_show_media_title,
+                            "island_media_button_shuffle",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_button_repeat_title,
+                            R.string.duo_show_media_title,
+                            "island_media_button_repeat",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_button_dislike_title,
+                            R.string.duo_show_media_title,
+                            "island_media_button_dislike",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_button_playlist_title,
+                            R.string.duo_show_media_title,
+                            "island_media_button_playlist",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_button_radio_title,
+                            R.string.duo_show_media_title,
+                            "island_media_button_radio",
+                        ),
+                        SearchSetting(
+                            R.string.island_media_show_other_actions_title,
+                            R.string.duo_show_media_title,
+                            "island_media_show_other_actions",
                         ),
                     ),
             ) {
@@ -1130,14 +1310,19 @@ object FeatureRegistry {
                             "island_notif_skip_silent",
                         ),
                         SearchSetting(
+                            R.string.island_notif_show_time_title,
+                            R.string.island_notif_show_time_title,
+                            "island_notif_show_time",
+                        ),
+                        SearchSetting(
                             R.string.island_notif_follow_dnd_title,
                             R.string.island_notif_follow_dnd_desc,
                             "island_notif_follow_dnd",
                         ),
                         SearchSetting(
-                            R.string.island_notif_condensed_info_title,
-                            R.string.island_notif_peek_style_search_desc,
-                            "island_notif_peek_style",
+                            R.string.island_notif_expand_apps_title,
+                            R.string.island_notif_section_heads_up,
+                            "island_notif_expand_apps",
                         ),
                         SearchSetting(
                             R.string.island_notif_queue_title,
@@ -1191,19 +1376,21 @@ object FeatureRegistry {
                 category = R.string.cat_interface,
                 description = R.string.feat_maps_power_saving_desc,
                 aboutDescription = R.string.about_desc_maps_power_saving,
-                permissionKeys =
-                    if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
-                        listOf(
-                            "ROOT",
-                            "NOTIFICATION_LISTENER",
-                        )
-                    } else {
-                        listOf("SHIZUKU", "NOTIFICATION_LISTENER")
-                    },
                 parentFeatureId = "Display",
                 isVisibleInMain = false,
                 hasMoreSettings = false,
             ) {
+                override val permissionKeys: List<String>
+                    get() =
+                        if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
+                            listOf(
+                                "ROOT",
+                                "NOTIFICATION_LISTENER",
+                            )
+                        } else {
+                            listOf("SHIZUKU", "NOTIFICATION_LISTENER")
+                        }
+
                 override fun isEnabled(viewModel: MainViewModel) = viewModel.isMapsPowerSavingEnabled.value
 
                 override fun isToggleEnabled(
@@ -1310,6 +1497,68 @@ object FeatureRegistry {
                 ) = viewModel.setNotificationLightingEnabled(enabled, context)
             },
             object : Feature(
+                id = LiveUpdatesNotifier.FEATURE_ID,
+                title = R.string.island_live_updates_title,
+                iconRes = R.drawable.rounded_downloading_24,
+                category = R.string.cat_system,
+                description = R.string.feat_live_updates_desc,
+                isBeta = true,
+                animationRes = R.raw.live_updates_motion,
+                permissionKeys = listOf("NOTIFICATION_LISTENER", "POST_NOTIFICATIONS"),
+                searchableSettings =
+                    listOf(
+                        SearchSetting(
+                            R.string.live_updates_enable_title,
+                            R.string.feat_live_updates_desc,
+                            SettingsRepository.KEY_LIVE_UPDATES_ENABLED,
+                        ),
+                    ),
+                showToggle = true,
+                parentFeatureId = "Notifications",
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.isLiveUpdatesEnabled.value
+
+                override fun isDeviceSupported(context: Context) = LiveUpdatesNotifier.isSupported()
+
+                override fun isToggleEnabled(
+                    viewModel: MainViewModel,
+                    context: Context,
+                ) = viewModel.isNotificationListenerEnabled.value && viewModel.isPostNotificationsEnabled.value
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) = viewModel.setLiveUpdatesEnabled(enabled)
+            },
+            object : Feature(
+                id = "Media chip",
+                title = R.string.feat_media_chip_title,
+                iconRes = R.drawable.rounded_music_note_24,
+                category = R.string.cat_system,
+                description = R.string.feat_media_chip_desc,
+                aboutDescription = R.string.about_desc_media_chip,
+                isBeta = true,
+                permissionKeys = listOf("SHIZUKU", "NOTIFICATION_LISTENER"),
+                showToggle = true,
+                parentFeatureId = "Notifications",
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.isMediaChipEnabled.value
+
+                override fun isDeviceSupported(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+                override fun isToggleEnabled(
+                    viewModel: MainViewModel,
+                    context: Context,
+                ) = viewModel.isShizukuPermissionGranted.value && viewModel.isNotificationListenerEnabled.value
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) = viewModel.setMediaChipEnabled(enabled)
+            },
+            object : Feature(
                 id = "Hilight",
                 contributors = listOf("jawzf"),
                 title = R.string.feat_hilight_title,
@@ -1320,6 +1569,7 @@ object FeatureRegistry {
                 aboutDescription = R.string.about_desc_hilight,
                 parentFeatureId = "Notifications",
                 showToggle = false,
+                animationRes = R.raw.flash_animation,
             ) {
                 override fun isEnabled(viewModel: MainViewModel) = true
 
@@ -1483,6 +1733,33 @@ object FeatureRegistry {
                     context: Context,
                     enabled: Boolean,
                 ) {}
+            },
+            object : Feature(
+                id = "Link shorteners",
+                title = R.string.feat_link_shorteners_title,
+                iconRes = R.drawable.rounded_smart_button_24,
+                category = R.string.cat_interaction,
+                description = R.string.feat_link_shorteners_desc,
+                aboutDescription = R.string.about_desc_link_shorteners,
+                showToggle = false,
+                parentFeatureId = "Input",
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = false
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) {}
+
+                override fun onClick(
+                    context: Context,
+                    viewModel: MainViewModel,
+                ) {
+                    context.startActivity(
+                        Intent(context, com.sameerasw.essentials.ui.activities.LinkShortenerSheetActivity::class.java),
+                    )
+                }
             },
             object : Feature(
                 id = "Power and Battery",
@@ -1825,15 +2102,6 @@ object FeatureRegistry {
                 category = R.string.cat_interaction,
                 description = R.string.feat_button_remap_desc,
                 aboutDescription = R.string.about_desc_button_remap,
-                permissionKeys =
-                    if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
-                        listOf(
-                            "ACCESSIBILITY",
-                            "ROOT",
-                        )
-                    } else {
-                        listOf("ACCESSIBILITY", "SHIZUKU")
-                    },
                 showToggle = true,
                 searchableSettings =
                     listOf(
@@ -1877,6 +2145,17 @@ object FeatureRegistry {
                 parentFeatureId = "Input",
                 animationRes = R.raw.button_animation,
             ) {
+                override val permissionKeys: List<String>
+                    get() =
+                        if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
+                            listOf(
+                                "ACCESSIBILITY",
+                                "ROOT",
+                            )
+                        } else {
+                            listOf("ACCESSIBILITY", "SHIZUKU")
+                        }
+
                 override fun isEnabled(viewModel: MainViewModel) = viewModel.isButtonRemapEnabled.value
 
                 override fun isToggleEnabled(
@@ -1938,6 +2217,7 @@ object FeatureRegistry {
                 aboutDescription = R.string.about_desc_volume_steps,
                 permissionKeys = listOf("ACCESSIBILITY"),
                 showToggle = true,
+                animationRes = R.raw.vol_steps_motion,
                 searchableSettings =
                     listOf(
                         SearchSetting(
@@ -1977,6 +2257,7 @@ object FeatureRegistry {
                 aboutDescription = R.string.about_desc_app_volume,
                 permissionKeys = listOf("SHIZUKU", "ACCESSIBILITY"),
                 showToggle = true,
+                animationRes = R.raw.app_vol_motion,
                 searchableSettings =
                     listOf(
                         SearchSetting(
@@ -2184,6 +2465,28 @@ object FeatureRegistry {
                 ) = viewModel.setScreenLockedSecurityEnabled(enabled, context)
             },
             object : Feature(
+                id = "App Ops",
+                title = R.string.feat_app_ops_title,
+                iconRes = R.drawable.rounded_admin_panel_settings_24,
+                category = R.string.cat_tools,
+                description = R.string.feat_app_ops_desc,
+                aboutDescription = R.string.about_desc_app_ops,
+                parentFeatureId = "Security",
+                showToggle = false,
+                hasMoreSettings = true,
+            ) {
+                override val permissionKeys: List<String>
+                    get() = listOf(if (ShellUtils.isRootEnabled(EssentialsApp.context)) "ROOT" else "SHIZUKU")
+
+                override fun isEnabled(viewModel: MainViewModel) = true
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) {}
+            },
+            object : Feature(
                 id = "App lock",
                 title = R.string.feat_app_lock_title,
                 iconRes = R.drawable.rounded_apps_24,
@@ -2281,7 +2584,7 @@ object FeatureRegistry {
                             listOf("ACCESSIBILITY")
                         }
 
-                override fun isEnabled(viewModel: MainViewModel) = viewModel.isConsciousGateEnabled.value
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.consciousGate.enabled.value
 
                 override fun isToggleEnabled(
                     viewModel: MainViewModel,
@@ -2369,16 +2672,6 @@ object FeatureRegistry {
                 category = R.string.cat_tools,
                 description = R.string.feat_freeze_desc,
                 aboutDescription = R.string.about_desc_freeze,
-                permissionKeys =
-                    if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
-                        listOf(
-                            "ROOT",
-                            "USAGE_STATS",
-                            "NOTIFICATION_LISTENER",
-                        )
-                    } else {
-                        listOf("SHIZUKU", "USAGE_STATS", "NOTIFICATION_LISTENER")
-                    },
                 searchableSettings =
                     listOf(
                         SearchSetting(
@@ -2409,6 +2702,18 @@ object FeatureRegistry {
                 showToggle = false,
                 isVisibleInMain = false,
             ) {
+                override val permissionKeys: List<String>
+                    get() =
+                        if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
+                            listOf(
+                                "ROOT",
+                                "USAGE_STATS",
+                                "NOTIFICATION_LISTENER",
+                            )
+                        } else {
+                            listOf("SHIZUKU", "USAGE_STATS", "NOTIFICATION_LISTENER")
+                        }
+
                 override fun isEnabled(viewModel: MainViewModel) = true
 
                 override fun isToggleEnabled(
@@ -2463,6 +2768,29 @@ object FeatureRegistry {
                 ) {}
             },
             object : Feature(
+                id = "Text Snippets",
+                title = R.string.feat_text_snippets_title,
+                iconRes = R.drawable.rounded_edit_note_24,
+                category = R.string.cat_interaction,
+                description = R.string.feat_text_snippets_desc,
+                aboutDescription = R.string.about_desc_text_snippets,
+                howToUse = R.string.text_snippets_how_to_use,
+                contributors = listOf("Balajitechlabs"),
+                permissionKeys = listOf("ACCESSIBILITY"),
+                hasMoreSettings = true,
+                parentFeatureId = "Input",
+            ) {
+                override fun isEnabled(viewModel: MainViewModel) = viewModel.isTextSnippetsEnabled.value && viewModel.isAccessibilityEnabled.value
+
+                override fun onToggle(
+                    viewModel: MainViewModel,
+                    context: Context,
+                    enabled: Boolean,
+                ) {
+                    viewModel.setTextSnippetsEnabled(enabled)
+                }
+            },
+            object : Feature(
                 id = "Batteries",
                 title = R.string.feat_batteries_title,
                 iconRes = R.drawable.rounded_battery_charging_60_24,
@@ -2494,6 +2822,7 @@ object FeatureRegistry {
                 showToggle = false,
                 hasMoreSettings = true,
                 parentFeatureId = "Widgets",
+                animationRes = R.raw.widget_stacks_motion,
             ) {
                 override fun isEnabled(viewModel: MainViewModel) = true
 
@@ -2704,43 +3033,6 @@ object FeatureRegistry {
                 ) = viewModel.setCallSyncEnabled(enabled, context)
             },
             object : Feature(
-                id = "Watch Wireless Debugging",
-                title = R.string.feat_watch_wireless_debugging_title,
-                iconRes = R.drawable.rounded_adb_24,
-                category = R.string.cat_tools,
-                description = R.string.feat_watch_wireless_debugging_desc,
-                aboutDescription = R.string.about_desc_watch_wireless_debugging,
-                permissionKeys = listOf("LOCAL_NETWORK"),
-                parentFeatureId = "Watch",
-                hasMoreSettings = true,
-                showToggle = true,
-            ) {
-                override fun isEnabled(viewModel: MainViewModel): Boolean {
-                    val context = EssentialsApp.context
-                    val prefs = context.getSharedPreferences("essentials_prefs", Context.MODE_PRIVATE)
-                    return prefs.getBoolean("watch_adb_wifi_enabled", false)
-                }
-
-                override fun onToggle(
-                    viewModel: MainViewModel,
-                    context: Context,
-                    enabled: Boolean,
-                ) {
-                    // Send message to watch to toggle ADB Wifi
-                    val messageClient =
-                        com.google.android.gms.wearable.Wearable
-                            .getMessageClient(context)
-                    val nodeClient =
-                        com.google.android.gms.wearable.Wearable
-                            .getNodeClient(context)
-                    nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                        for (node in nodes) {
-                            messageClient.sendMessage(node.id, "/toggle_watch_adb_wifi", byteArrayOf())
-                        }
-                    }
-                }
-            },
-            object : Feature(
                 id = "Watch eSIM Installer",
                 title = R.string.watch_esim_install_title,
                 iconRes = R.drawable.rounded_sim_card_24,
@@ -2901,17 +3193,19 @@ object FeatureRegistry {
                 description = R.string.feat_qs_tiles_desc,
                 aboutDescription = R.string.about_desc_mono_audio_tile,
                 searchTargetFeatureId = "Quick settings tiles",
-                permissionKeys =
-                    if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
-                        listOf("ROOT")
-                    } else {
-                        listOf(
-                            "SHIZUKU",
-                        )
-                    },
                 showToggle = false,
                 isVisibleInMain = false,
             ) {
+                override val permissionKeys: List<String>
+                    get() =
+                        if (ShellUtils.isRootEnabled(EssentialsApp.context)) {
+                            listOf("ROOT")
+                        } else {
+                            listOf(
+                                "SHIZUKU",
+                            )
+                        }
+
                 override fun isEnabled(viewModel: MainViewModel) = false
 
                 override fun onToggle(
@@ -3040,6 +3334,11 @@ object FeatureRegistry {
                             "face_unlock_ambient_threshold",
                         ),
                         SearchSetting(
+                            R.string.face_unlock_button_position_title,
+                            R.string.feat_face_unlock_brightness_title,
+                            "face_unlock_button_position",
+                        ),
+                        SearchSetting(
                             R.string.face_unlock_auto_illuminate_title,
                             R.string.feat_face_unlock_brightness_title,
                             "face_unlock_auto_illuminate",
@@ -3148,5 +3447,5 @@ object FeatureRegistry {
                     enabled: Boolean,
                 ) = viewModel.toggleLockdownMode()
             },
-        )
+        ).filter { it.id != "Link shorteners" || BuildConfig.LINK_SHORTENER_ENABLED }
 }

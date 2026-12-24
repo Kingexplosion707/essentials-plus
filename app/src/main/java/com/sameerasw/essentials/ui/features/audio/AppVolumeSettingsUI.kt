@@ -41,6 +41,7 @@ import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.SingleAppSelectionSheet
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.utils.AppUtil
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.media.AppVolumeController
@@ -57,9 +58,21 @@ fun AppVolumeSettingsUI(
     val view = LocalView.current
     val playing by AppVolumeController.playingPackages.collectAsState()
     val levels = viewModel.appVolumeLevels.value
+    val focusIgnored = viewModel.appVolumeFocusIgnored.value
+    val canRunShell = viewModel.isShizukuPermissionGranted.value
     val isEnabled = viewModel.isAppVolumeEnabled.value
     var showAppPicker by remember { mutableStateOf(false) }
     var editingPackage by remember { mutableStateOf<String?>(null) }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, canRunShell) {
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.refreshAppAudioFocus(context)
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier =
@@ -78,7 +91,7 @@ fun AppVolumeSettingsUI(
                 isChecked = isEnabled,
                 onCheckedChange = { viewModel.setAppVolumeEnabled(it) },
                 enabled = viewModel.isAccessibilityEnabled.value && viewModel.isShizukuPermissionGranted.value,
-                modifier = Modifier.highlight(highlightSetting == "enable_app_volume"),
+                modifier = Modifier.highlight("enable_app_volume", highlightSetting),
             )
             IconToggleItem(
                 iconRes = R.drawable.rounded_volume_up_24,
@@ -86,7 +99,7 @@ fun AppVolumeSettingsUI(
                 isChecked = viewModel.isAppVolumeOverlayEnabled.value,
                 onCheckedChange = { viewModel.setAppVolumeOverlayEnabled(it) },
                 enabled = isEnabled && viewModel.isAccessibilityEnabled.value && viewModel.isShizukuPermissionGranted.value,
-                modifier = Modifier.highlight(highlightSetting == "app_volume_overlay"),
+                modifier = Modifier.highlight("app_volume_overlay", highlightSetting),
             )
         }
 
@@ -100,9 +113,9 @@ fun AppVolumeSettingsUI(
         RoundedCardContainer(
             spacing = 2.dp,
             cornerRadius = 24.dp,
-            modifier = Modifier.highlight(highlightSetting == "app_volume_apps"),
+            modifier = Modifier.highlight("app_volume_apps", highlightSetting),
         ) {
-            (playing + levels.keys).distinct().forEach { packageName ->
+            (playing + levels.keys + focusIgnored).distinct().forEach { packageName ->
                 val appIcon =
                     remember(packageName) {
                         runCatching {
@@ -114,13 +127,19 @@ fun AppVolumeSettingsUI(
                         }.getOrNull()
                     }
                 val percent = formatLevel(levels[packageName] ?: 1f)
+                val summary =
+                    if (packageName in playing) {
+                        stringResource(R.string.app_volume_playing_summary, percent)
+                    } else {
+                        percent
+                    }
                 FeatureCard(
                     title = appLabel(packageName),
                     descriptionOverride =
-                        if (packageName in playing) {
-                            stringResource(R.string.app_volume_playing_summary, percent)
+                        if (packageName in focusIgnored) {
+                            stringResource(R.string.app_volume_focus_ignored_summary, summary)
                         } else {
-                            percent
+                            summary
                         },
                     isEnabled = true,
                     onToggle = {},
@@ -129,12 +148,15 @@ fun AppVolumeSettingsUI(
                     showToggle = false,
                     hasMoreSettings = true,
                     customTrailingContent =
-                        if (packageName in levels) {
+                        if (packageName in levels || packageName in focusIgnored) {
                             {
                                 IconButton(
                                     onClick = {
                                         HapticUtil.performVirtualKeyHaptic(view)
                                         viewModel.removeAppVolumeLevel(packageName)
+                                        if (packageName in focusIgnored) {
+                                            viewModel.setAppAudioFocusIgnored(context, packageName, false)
+                                        }
                                     },
                                 ) {
                                     Icon(
@@ -159,6 +181,7 @@ fun AppVolumeSettingsUI(
                 onClick = { showAppPicker = true },
                 showToggle = false,
                 hasMoreSettings = false,
+                modifier = Modifier.highlight("app_volume_add_app", highlightSetting),
             )
         }
 
@@ -187,6 +210,9 @@ fun AppVolumeSettingsUI(
             level = levels[packageName] ?: 1f,
             onLevelChange = { AppVolumeController.preview(packageName, it) },
             onLevelChangeFinished = { viewModel.setAppVolumeLevel(packageName, it) },
+            isFocusIgnored = packageName in focusIgnored,
+            isFocusToggleEnabled = canRunShell,
+            onFocusIgnoredChange = { viewModel.setAppAudioFocusIgnored(context, packageName, it) },
             onDismiss = {
                 editingPackage = null
                 AppVolumeController.refresh()
@@ -201,6 +227,9 @@ private fun AppVolumeSheet(
     level: Float,
     onLevelChange: (Float) -> Unit,
     onLevelChangeFinished: (Float) -> Unit,
+    isFocusIgnored: Boolean,
+    isFocusToggleEnabled: Boolean,
+    onFocusIgnoredChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var current by remember { mutableFloatStateOf(level) }
@@ -235,14 +264,17 @@ private fun AppVolumeSheet(
                     increment = 0.05f,
                     valueFormatter = { formatLevel(it) },
                     iconRes = R.drawable.rounded_volume_up_24,
+                    modifier = Modifier.highlight("app_volume_level_title"),
+                )
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_queue_music_24,
+                    title = stringResource(R.string.app_volume_ignore_focus_title),
+                    isChecked = isFocusIgnored,
+                    onCheckedChange = onFocusIgnoredChange,
+                    enabled = isFocusToggleEnabled,
+                    modifier = Modifier.whatsNewSetting("app_volume_ignore_focus").highlight("app_volume_ignore_focus_title"),
                 )
             }
-            TranslatableText(
-                stringResId = R.string.app_volume_sheet_desc,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
         }
     }
 }

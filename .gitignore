@@ -51,3 +51,4 @@ sentry.properties
 .env
 .env.*
 !.env.example
+CLAUDE.md

@@ -67,6 +67,7 @@ class FlashlightPlugin : BaseIslandPlugin() {
     private var torchOn = false
     private var percent = 100
     private var fadeJob: Job? = null
+    private var startJob: Job? = null
 
     private val callback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(id: String, enabled: Boolean) {
@@ -85,14 +86,17 @@ class FlashlightPlugin : BaseIslandPlugin() {
 
     override fun onStart() {
         if (DeviceUtils.isTorchAccessRestricted()) return
-        cameraId = FlashlightUtil.getCameraId(context)
-        try {
-            cameraManager.registerTorchCallback(callback, ctx!!.mainHandler)
-        } catch (_: Exception) {
+        startJob = ctx?.scope?.launch {
+            cameraId = FlashlightUtil.warmUp(context)
+            try {
+                cameraManager.registerTorchCallback(callback, ctx!!.mainHandler)
+            } catch (_: Exception) {
+            }
         }
     }
 
     override fun onStop() {
+        startJob?.cancel()
         fadeJob?.cancel()
         if (DeviceUtils.isTorchAccessRestricted()) return
         try {
@@ -122,6 +126,8 @@ class FlashlightPlugin : BaseIslandPlugin() {
         publish(
             IslandItem(
                 key = ITEM_KEY,
+                chipLabel = percentText.takeIf { levels },
+                chipProgress = (value / 100f).takeIf { levels },
                 priority = IslandPriority.FLASHLIGHT,
                 placement = CompactPlacement.Dynamic,
                 compact = if (levels) {
@@ -136,7 +142,6 @@ class FlashlightPlugin : BaseIslandPlugin() {
                 expanded = ExpandedContent { scope ->
                     Column(Modifier.padding(scope.spec.expandedOutset).padding(top = scope.spec.expandedTopPadding, bottom = scope.spec.expandedBottomPadding)) {
                         scope.CameraRow(
-                            horizontalPadding = 20.dp,
                             start = {},
                             end = { RollingText(percentText) },
                         )

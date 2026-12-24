@@ -82,6 +82,8 @@ fun AutomationItem(
     onDelete: () -> Unit = {},
     onToggle: () -> Unit = {},
     onTest: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onCopyLink: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onSelectedChange: (Boolean) -> Unit = {},
@@ -169,6 +171,34 @@ fun AutomationItem(
                         )
                     },
                 )
+                SegmentedDropdownMenuItem(
+                    text = { TranslatableText(R.string.diy_action_share) },
+                    onClick = {
+                        showMenu = false
+                        onShare()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_share_24),
+                            contentDescription = null,
+                        )
+                    },
+                )
+                if (onCopyLink != null) {
+                    SegmentedDropdownMenuItem(
+                        text = { TranslatableText(R.string.action_copy_link) },
+                        onClick = {
+                            showMenu = false
+                            onCopyLink()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_link_24),
+                                contentDescription = null,
+                            )
+                        },
+                    )
+                }
                 SegmentedDropdownMenuItem(
                     text = { TranslatableText(R.string.action_select) },
                     onClick = {
@@ -453,11 +483,17 @@ private fun automationSummary(automation: Automation): String? {
                 is Trigger.BluetoothDisconnected -> trigger.deviceName.ifBlank { null }
                 is Trigger.WifiConnected -> trigger.ssid.ifBlank { null }
                 is Trigger.WifiDisconnected -> trigger.ssid.ifBlank { null }
-                is Trigger.NotificationReceived ->
+                is Trigger.NotificationReceived -> {
+                    val filterLabels =
+                        trigger.activeContentFilters
+                            .sortedBy { it.ordinal }
+                            .map { stringResource(it.labelRes) }
                     listOfNotNull(
                         trigger.appName.ifBlank { null },
                         trigger.textContains.ifBlank { null }?.let { "\"$it\"" },
+                        filterLabels.takeIf { it.isNotEmpty() }?.joinToString(", "),
                     ).joinToString(" · ").ifBlank { null }
+                }
                 is Trigger.SystemMetric -> systemMetricText(context, trigger.metric, trigger.comparison)
                 else -> null
             }

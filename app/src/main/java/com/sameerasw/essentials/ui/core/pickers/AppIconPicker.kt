@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.ui.core.pickers
 
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -48,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
 import com.sameerasw.essentials.domain.model.AppIcon
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.translation.TranslationManager
@@ -58,6 +59,19 @@ import com.sameerasw.essentials.utils.HapticUtil
 
 @Composable
 fun AppIconPicker(
+    selectedIcon: AppIcon,
+    onIconSelected: (AppIcon) -> Unit,
+    modifier: Modifier = Modifier,
+    options: List<AppIcon> = AppIcon.entries,
+    onIconSelectedWithPosition: ((AppIcon, Offset) -> Unit)? = null,
+) {
+    CopyLinkHost(modifier = modifier) {
+        AppIconPickerContent(selectedIcon = selectedIcon, onIconSelected = onIconSelected, options = options, onIconSelectedWithPosition = onIconSelectedWithPosition)
+    }
+}
+
+@Composable
+private fun AppIconPickerContent(
     selectedIcon: AppIcon,
     onIconSelected: (AppIcon) -> Unit,
     modifier: Modifier = Modifier,
@@ -109,9 +123,7 @@ fun AppIconPicker(
                 ),
             verticalAlignment = Alignment.CenterVertically,
             colors =
-                ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceBright,
-                ),
+                cardListItemColors(),
             content = {
                 Box {
                     Column {

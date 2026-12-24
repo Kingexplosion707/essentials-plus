@@ -15,6 +15,18 @@ Architecture conventions, state management patterns, UI component reuse and serv
 4. **Target Branch**: Ensure all branches and pull requests are based on and targeted to merge back into **`develop`**.
 5. **Shizuku / Root**: Many privileged features require [Shizuku](https://shizuku.rikka.app/) or Root for testing on your device or emulator.
 
+### Side-by-Side Debug Builds (Optional)
+
+If you already have the signed release build installed and want to test a debug build without uninstalling it or losing data, select the **`sideBySide`** build variant in Android Studio or run:
+
+```bash
+./gradlew :app:installSideBySide
+```
+
+This builds with package ID `com.sameerasw.essentials.debug` and scopes the custom permission names in `AndroidManifest.xml` via `manifestPlaceholders` so both apps install side-by-side. It falls back to the `debug` variant for library modules (`:stub`, `:island-sdk`, `:island-sdk-compose`).
+
+The `debug` and `release` build types keep the original `com.sameerasw.essentials` package ID and permission names unchanged (including `com.sameerasw.permission.ESSENTIALS_AIRSYNC_BRIDGE`), and existing CI tasks like `assembleDebug` and `testDebugUnitTest` are unaffected. Note that signature-based integrations (such as AirSync and Wear OS companion pairing) won't match the `.debug` build unless paired with a matching build.
+
 ---
 
 ## Core Architectural & Development Principles
@@ -92,15 +104,21 @@ Leverage the rich design system components in `app/src/main/java/com/sameerasw/e
 - Follow the step-by-step developer guide in [ADD_QS_TILE.md](ADD_QS_TILE.md) when adding new tiles.
 - Declare the service in `AndroidManifest.xml`, register in `QsTileRegistry.kt`, support headless execution in `QsTileActionRouter.kt`, list in `QuickSettingsTilesSettingsUI.kt`, and test on the **Favorite QS Tiles Glance Widget**.
 
+### 9. External Control
+- To let automation apps and ADB control a feature, add a handler as described in [EXTERNAL_CONTROL.md](EXTERNAL_CONTROL.md).
+
 ---
 
-### 9. Universal Search Integration (`FeatureRegistry.kt`)
+### 10. Universal Search Integration (`FeatureRegistry.kt`)
 - Register configurable settings in `FeatureRegistry.kt` using `SearchSetting(...)` entries.
-- Attach `Modifier.highlight(highlightSetting == "key")` to composables so universal search can smoothly navigate to and highlight target items.
+- Attach `Modifier.highlight(highlightSetting == "key")` to composables so universal search can smoothly navigate to and highlight target items. The highlighted item is scrolled into view automatically, and `IconToggleItem`, `ConfigSliderItem`, `ConfigPickerItem` and `FeatureCard` get a "Copy link" long-press entry for that key. Custom rows can opt in with `Modifier.linkKey(key)` plus `rememberCopyLinkAction(modifier)`.
+- Route to features with `Destinations.openFeature` / `Destinations.featureRoute` instead of building intents by hand.
+- Deep links come for free: every feature gets `https://sameerasw.com/essentials/open/<feature-slug>/<setting-key>` (or `essentials://open/...`), handled by `DeepLinks` and `DeepLinkActivity`. Run `DeepLinksTest` to catch slug collisions (fix with `DeepLinks.slugOverrides`) and to regenerate `docs/DEEP_LINKS.md`. If a feature id is renamed, add the old slug to `DeepLinks.legacySlugs`.
+- Rows in the app's own Settings tab are keyed in `AppSettingsRegistry`. Add new rows there and attach `Modifier.settingRow(key, highlightSetting)` so they show up in search and get a `settings/<key>` link.
 
 ---
 
-### 10. Code Style & Technical Documentation
+### 11. Code Style & Technical Documentation
 - Write clean, concise, and idiomatic Kotlin.
 - Use clear, technical comments where complex architecture, system settings, or low-level hardware interactions benefit from explanation.
 

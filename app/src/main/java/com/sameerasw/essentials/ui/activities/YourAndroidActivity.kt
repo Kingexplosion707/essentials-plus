@@ -9,6 +9,7 @@
 
 package com.sameerasw.essentials.ui.activities
 
+import com.sameerasw.essentials.ui.core.sheets.WhatIsThisButton
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.navigation.AppRoutes
 import androidx.compose.foundation.layout.aspectRatio
@@ -90,6 +91,7 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.google.gson.GsonBuilder
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.DIYTabs
 import com.sameerasw.essentials.domain.model.AppBackupItem
 import com.sameerasw.essentials.domain.model.AppListBackup
 import com.sameerasw.essentials.domain.model.DeviceBackupInfo
@@ -238,6 +240,7 @@ fun YourAndroidContent(
     onShowReleaseNotes: (String) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    onHelpClick: (() -> Unit)? = null,
 ) {
     val scrollState = rememberScrollState()
     val view = LocalView.current
@@ -326,6 +329,7 @@ fun YourAndroidContent(
                 } else {
                     null
                 },
+            tab = DIYTabs.YOUR_ANDROID,
         )
 
         DeviceHeroCard(
@@ -592,6 +596,7 @@ fun YourAndroidContent(
                 }
             }
         }
+        onHelpClick?.let { WhatIsThisButton(onClick = it, modifier = Modifier.padding(top = 24.dp)) }
     }
 }
 

@@ -9,6 +9,8 @@
 
 package com.sameerasw.essentials.ui.activities
 
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.theme.cardListItemColors
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.navigation.ProvideBottomBar
 import com.sameerasw.essentials.ui.navigation.BottomBarSpec
@@ -31,6 +33,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -48,13 +51,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import com.sameerasw.essentials.ui.core.controls.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +97,8 @@ import com.sameerasw.essentials.ui.core.sheets.FeatureHelpBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.ShakeForHelp
 import com.sameerasw.essentials.ui.modifiers.BlurDirection
+import com.sameerasw.essentials.ui.modifiers.LocalHighlightSetting
+import com.sameerasw.essentials.ui.modifiers.LocalWhatsNewScope
 import com.sameerasw.essentials.ui.modifiers.progressiveBlur
 import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
 import com.sameerasw.essentials.ui.theme.EssentialsTheme
@@ -103,7 +109,24 @@ import com.sameerasw.essentials.viewmodels.MainViewModel
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PixelSearchbarSettingsScreen(onBack: () -> Unit) {
+fun PixelSearchbarSettingsScreen(
+    onBack: () -> Unit,
+    highlightSetting: String? = null,
+) {
+    CompositionLocalProvider(
+        LocalWhatsNewScope provides "Pixel Searchbar",
+        LocalHighlightSetting provides highlightSetting,
+    ) {
+        PixelSearchbarSettingsContent(onBack, highlightSetting)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PixelSearchbarSettingsContent(
+    onBack: () -> Unit,
+    highlightSetting: String?,
+) {
     val viewModel: MainViewModel = viewModel()
     val context = LocalContext.current
 
@@ -247,7 +270,7 @@ fun PixelSearchbarSettingsScreen(onBack: () -> Unit) {
                 }
 
                 ProvideBottomBar(
-                    route = AppRoute.PixelSearchbarSettings,
+                    route = AppRoute.PixelSearchbarSettings(highlightSetting),
                     spec =
                         BottomBarSpec(
                             title = stringResource(R.string.pixel_searchbar_settings_title),
@@ -417,6 +440,33 @@ fun PixelSearchbarSettingsUI(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        RoundedCardContainer(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.rounded_warning_24),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = stringResource(R.string.pixel_searchbar_provider_warning),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
         RoundedCardContainer {
             IconToggleItem(
                 iconRes = R.drawable.rounded_search_24,
@@ -433,6 +483,7 @@ fun PixelSearchbarSettingsUI(
                         showPermissionSheet = true
                     }
                 },
+                modifier = Modifier.highlight("feat_pixel_searchbar_title"),
             )
         }
 
@@ -538,9 +589,7 @@ fun PixelSearchbarSettingsUI(
                                     )
                                 },
                                 colors =
-                                    ListItemDefaults.colors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceBright,
-                                    ),
+                                    cardListItemColors(),
                             ) {
                                 Text(
                                     text =
@@ -574,9 +623,7 @@ fun PixelSearchbarSettingsUI(
                                         )
                                     },
                                     colors =
-                                        ListItemDefaults.colors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceBright,
-                                        ),
+                                        cardListItemColors(),
                                 ) {
                                     TranslatableText(
                                         stringResId = R.string.pixel_searchbar_widget_remove,
@@ -604,6 +651,7 @@ fun PixelSearchbarSettingsUI(
                                 valueRange = 0f..100f,
                                 increment = 4f,
                                 iconRes = R.drawable.rounded_rounded_corner_24,
+                                modifier = Modifier.highlight("pixel_searchbar_widget_padding_h"),
                             )
                             ConfigSliderItem(
                                 title = stringResource(R.string.pixel_searchbar_widget_padding_v),
@@ -620,6 +668,7 @@ fun PixelSearchbarSettingsUI(
                                 valueRange = 0f..100f,
                                 increment = 4f,
                                 iconRes = R.drawable.rounded_rounded_corner_24,
+                                modifier = Modifier.highlight("pixel_searchbar_widget_padding_v"),
                             )
                         }
                     }
@@ -662,6 +711,7 @@ fun PixelSearchbarSettingsUI(
                                 onCheckedChange = { enabled ->
                                     viewModel.setPixelSearchbarBackgroundPill(enabled, context)
                                 },
+                                modifier = Modifier.highlight("pixel_searchbar_background_pill_title"),
                             )
                         }
 
@@ -709,9 +759,7 @@ fun PixelSearchbarSettingsUI(
                                         )
                                     },
                                     colors =
-                                        ListItemDefaults.colors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceBright,
-                                        ),
+                                        cardListItemColors(),
                                 ) {
                                     Text(
                                         text = formattedDate,
@@ -792,9 +840,7 @@ fun PixelSearchbarSettingsUI(
                             )
                         },
                         colors =
-                            ListItemDefaults.colors(
-                                containerColor = MaterialTheme.colorScheme.surfaceBright,
-                            ),
+                            cardListItemColors(),
                     ) {
                         TranslatableText(
                             stringResId = R.string.pixel_searchbar_tap_action_enabled,
@@ -838,6 +884,7 @@ fun PixelSearchbarSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setPixelSearchResultAppsEnabled(checked)
                         },
+                        modifier = Modifier.highlight("pixel_search_results_apps_title"),
                     )
 
                     IconToggleItem(
@@ -858,6 +905,7 @@ fun PixelSearchbarSettingsUI(
                                 viewModel.setPixelSearchResultMediaEnabled(false)
                             }
                         },
+                        modifier = Modifier.highlight("pixel_search_results_media_title"),
                     )
 
                     IconToggleItem(
@@ -880,6 +928,7 @@ fun PixelSearchbarSettingsUI(
                                 viewModel.setPixelSearchResultFilesEnabled(false)
                             }
                         },
+                        modifier = Modifier.highlight("pixel_search_results_files_title"),
                     )
 
                     IconToggleItem(
@@ -904,6 +953,7 @@ fun PixelSearchbarSettingsUI(
                                 viewModel.setPixelSearchResultContactsEnabled(false)
                             }
                         },
+                        modifier = Modifier.highlight("pixel_search_results_contacts_title"),
                     )
 
                     IconToggleItem(
@@ -915,6 +965,7 @@ fun PixelSearchbarSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setPixelSearchResultSettingsEnabled(checked)
                         },
+                        modifier = Modifier.highlight("pixel_search_results_settings_title"),
                     )
 
                     IconToggleItem(
@@ -926,6 +977,7 @@ fun PixelSearchbarSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setPixelSearchResultShortcutsEnabled(checked)
                         },
+                        modifier = Modifier.highlight("pixel_search_results_shortcuts_title"),
                     )
 
                     IconToggleItem(
@@ -937,6 +989,7 @@ fun PixelSearchbarSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setPixelSearchResultWebEnabled(checked)
                         },
+                        modifier = Modifier.highlight("pixel_search_results_web_title"),
                     )
 
                     val bubblesWebEnabled = viewModel.pixelSearchBubblesWeb.value
@@ -962,6 +1015,7 @@ fun PixelSearchbarSettingsUI(
                             HapticUtil.performVirtualKeyHaptic(view)
                             viewModel.setPixelSearchBubblesWebEnabled(checked)
                         },
+                        modifier = Modifier.highlight("pixel_search_use_bubbles_title"),
                     )
 
                     if (bubblesWebEnabled) {
@@ -970,6 +1024,7 @@ fun PixelSearchbarSettingsUI(
                             title = stringResource(R.string.pixel_search_engine_title),
                             description = stringResource(R.string.pixel_search_engine_desc),
                             selectedValue = searchEngine,
+                            modifier = Modifier.highlight("pixel_search_engine_title"),
                         ) {
                             searchEngineOptions.forEach { engine ->
                                 SegmentedDropdownMenuItem(

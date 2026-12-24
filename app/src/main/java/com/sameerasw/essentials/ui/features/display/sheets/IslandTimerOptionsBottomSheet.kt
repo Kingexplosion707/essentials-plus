@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,11 +27,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.AppSelectionSheet
 import com.sameerasw.essentials.ui.core.sheets.EssentialsBottomSheet
+import com.sameerasw.essentials.ui.modifiers.highlight
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -43,9 +46,15 @@ fun IslandTimerOptionsBottomSheet(
     val view = LocalView.current
     val context = LocalContext.current
     var showAppSelectionSheet by remember { mutableStateOf(false) }
+    var showStackInfo by remember { mutableStateOf(false) }
+
+    if (showStackInfo) {
+        TimerStackInfoBottomSheet(onDismissRequest = { showStackInfo = false })
+    }
 
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = rememberScrollState(),
     ) {
         Column(
             modifier =
@@ -74,6 +83,21 @@ fun IslandTimerOptionsBottomSheet(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setIslandTimersShowScreenRecorder(checked)
                     },
+                    modifier = Modifier.highlight("island_timer_options_island_timers_show_screen_recorder_title"),
+                )
+                IslandPrefToggle(
+                    settingKey = SettingsRepository.KEY_ISLAND_TIMERS_PEEK_ON_START,
+                    iconRes = R.drawable.rounded_timer_24,
+                    title = stringResource(R.string.island_timers_peek_on_start_title),
+                    defaultValue = true,
+                    modifier = Modifier.highlight("island_timer_options_island_timers_peek_on_start_title"),
+                )
+                IslandPrefToggle(
+                    settingKey = SettingsRepository.KEY_ISLAND_TIMERS_STACK,
+                    iconRes = R.drawable.rounded_av_timer_24,
+                    title = stringResource(R.string.island_timers_stack_title),
+                    onInfoClick = { showStackInfo = true },
+                    modifier = Modifier.highlight("island_timer_options_island_timers_stack_title"),
                 )
                 IconToggleItem(
                     iconRes = R.drawable.rounded_apps_24,
@@ -83,6 +107,7 @@ fun IslandTimerOptionsBottomSheet(
                         HapticUtil.performVirtualKeyHaptic(view)
                         viewModel.setIslandTimersFilterApps(checked)
                     },
+                    modifier = Modifier.highlight("island_timer_options_island_timers_filter_apps_title"),
                 )
                 IconToggleItem(
                     iconRes = R.drawable.rounded_apps_24,
@@ -92,8 +117,10 @@ fun IslandTimerOptionsBottomSheet(
                         HapticUtil.performVirtualKeyHaptic(view)
                         showAppSelectionSheet = true
                     },
+                    modifier = Modifier.highlight("island_timer_options_action_select_apps"),
                 )
             }
+            IslandVisibilityOptions("timer")
         }
     }
 

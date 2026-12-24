@@ -17,6 +17,7 @@ import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonSerializationContext
 import com.google.gson.JsonSerializer
+import com.sameerasw.essentials.utils.ShortcutServiceVisibility
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.reflect.KClass
@@ -134,8 +135,18 @@ object DIYRepository {
 
     fun getAutomation(id: String): Automation? = _automations.value.find { it.id == id }
 
+    fun automationToJson(automation: Automation): JsonElement = gson.toJsonTree(automation)
+
+    fun automationFromJson(element: JsonElement): Automation? =
+        try {
+            gson.fromJson(element, Automation::class.java)
+        } catch (e: Exception) {
+            null
+        }
+
     private fun updateActionShortcutLauncherState() {
         val context = appContext ?: return
+        ShortcutServiceVisibility.sync(context)
         val showLauncher =
             _automations.value.any { it.type == Automation.Type.ACTION_SHORTCUT && it.isEnabled }
         val componentName =

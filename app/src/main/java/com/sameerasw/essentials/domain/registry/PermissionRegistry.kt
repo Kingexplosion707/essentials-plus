@@ -53,15 +53,20 @@ fun initPermissionRegistry() {
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_notification_lighting_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_face_unlock_brightness_title)
     PermissionRegistry.register("SHIZUKU", R.string.feat_face_unlock_brightness_title)
+    PermissionRegistry.register("SHIZUKU", R.string.hide_clock_on_launcher_title)
+    PermissionRegistry.register("ACCESSIBILITY", R.string.hide_clock_on_launcher_title)
+    PermissionRegistry.register("USAGE_STATS", R.string.hide_clock_on_launcher_title)
     PermissionRegistry.register("ROOT", R.string.feat_face_unlock_brightness_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_dynamic_night_light_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_app_lock_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_essentials_on_display_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_aod_wallpaper_title)
+    PermissionRegistry.register("ACCESSIBILITY", R.string.feat_live_wallpaper_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.duo_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_status_glance_title)
     PermissionRegistry.register("READ_CALENDAR", R.string.feat_status_glance_title)
     PermissionRegistry.register("ACCESSIBILITY", R.string.feat_conscious_gate_title)
+    PermissionRegistry.register("ACCESSIBILITY", R.string.feat_text_snippets_title)
 
     // Write secure settings permission
     PermissionRegistry.register("WRITE_SECURE_SETTINGS", R.string.feat_statusbar_icons_title)
@@ -94,6 +99,7 @@ fun initPermissionRegistry() {
     PermissionRegistry.register("SHIZUKU", R.string.feat_prefer_gpu_composing_title)
     PermissionRegistry.register("SHIZUKU", R.string.feat_networks_title)
     PermissionRegistry.register("SHIZUKU", R.string.feat_sim_names_title)
+    PermissionRegistry.register("SHIZUKU", R.string.feat_stay_on_weak_wifi_title)
     PermissionRegistry.register("SHIZUKU", R.string.feat_transparent_navigation_bar_title)
     PermissionRegistry.register("SHIZUKU", R.string.feat_standby_apps_title)
     PermissionRegistry.register("SHIZUKU", R.string.island_dynamic_hide_status_bar_title)
@@ -103,6 +109,8 @@ fun initPermissionRegistry() {
     PermissionRegistry.register("USAGE_STATS", R.string.feat_app_lock_title)
     PermissionRegistry.register("USAGE_STATS", R.string.feat_dynamic_night_light_title)
     PermissionRegistry.register("USAGE_STATS", R.string.feat_conscious_gate_title)
+    PermissionRegistry.register("XIAOMI_BACKGROUND_POPUP", R.string.feat_conscious_gate_title)
+    PermissionRegistry.register("XIAOMI_BACKGROUND_POPUP", R.string.feat_app_lock_title)
     PermissionRegistry.register("USAGE_STATS", R.string.island_show_hotspot_title)
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_freeze_title)
 
@@ -124,6 +132,7 @@ fun initPermissionRegistry() {
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_call_vibrations_title)
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_essentials_on_display_title)
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_aod_wallpaper_use_album_art)
+    PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_live_wallpaper_title)
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_aod_wallpaper_extended_media)
     PermissionRegistry.register("WRITE_SECURE_SETTINGS", R.string.feat_aod_wallpaper_extended_media)
     PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.duo_title)
@@ -141,7 +150,13 @@ fun initPermissionRegistry() {
 
     // Post notifications permission
     PermissionRegistry.register("POST_NOTIFICATIONS", R.string.feat_caffeinate_title)
-    PermissionRegistry.register("LOCAL_NETWORK", R.string.feat_watch_wireless_debugging_title)
+    PermissionRegistry.register("POST_NOTIFICATIONS", R.string.island_live_updates_title)
+    PermissionRegistry.register("SHIZUKU", R.string.feat_media_chip_title)
+    PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.feat_media_chip_title)
+    PermissionRegistry.register("NOTIFICATION_LISTENER", R.string.island_live_updates_title)
+    PermissionRegistry.register("READ_CALENDAR", R.string.island_live_updates_title)
+    PermissionRegistry.register("BLUETOOTH_CONNECT", R.string.island_live_updates_title)
+    PermissionRegistry.register("BLUETOOTH_SCAN", R.string.island_live_updates_title)
     PermissionRegistry.register("SENSITIVE_NOTIFICATIONS", R.string.island_otp_section)
     PermissionRegistry.register("POST_NOTIFICATIONS", R.string.feat_battery_notification_title)
 
@@ -155,6 +170,8 @@ fun initPermissionRegistry() {
     // Location permission
     PermissionRegistry.register("LOCATION", R.string.feat_location_reached_title)
     PermissionRegistry.register("BACKGROUND_LOCATION", R.string.feat_location_reached_title)
+    PermissionRegistry.register("LOCATION", R.string.island_brief_title)
+    PermissionRegistry.register("BACKGROUND_LOCATION", R.string.island_brief_title)
     PermissionRegistry.register("USE_FULL_SCREEN_INTENT", R.string.feat_location_reached_title)
 
     // Battery optimization permission
@@ -168,6 +185,9 @@ fun initPermissionRegistry() {
 
     // Notification policy permission
     PermissionRegistry.register("NOTIFICATION_POLICY", R.string.feat_sound_modes_title)
+    PermissionRegistry.register("NOTIFICATION_POLICY", R.string.tab_modes)
+    PermissionRegistry.register("SHIZUKU", R.string.tab_modes)
+    PermissionRegistry.register("ROOT", R.string.tab_modes)
 
     // Default browser permission
     PermissionRegistry.register("DEFAULT_BROWSER", R.string.feat_link_actions_title)

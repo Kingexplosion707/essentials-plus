@@ -53,6 +53,7 @@ import androidx.core.content.ContextCompat
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.bridge.ExternalIsland
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.domain.model.ActiveNotificationAlert
 import com.sameerasw.essentials.domain.model.AppSelection
@@ -61,6 +62,7 @@ import com.sameerasw.essentials.services.NotificationListener
 import com.sameerasw.essentials.utils.NetworkUtil
 import com.sameerasw.essentials.utils.AppUtil
 import com.sameerasw.essentials.utils.DuoOverlayView
+import com.sameerasw.essentials.utils.LauncherUtils
 import com.sameerasw.essentials.utils.FlashlightUtil
 import com.sameerasw.essentials.island.service.SharedOverlayWindow
 import com.sameerasw.essentials.utils.OverlayHelper
@@ -88,6 +90,8 @@ class DuoOverlayHandler(
     private var currentCenterX = 0f
     private var currentCenterY = 0f
     private var currentCameraRadiusPx = 36f
+
+    fun cameraCenterX(): Float? = currentCenterX.takeIf { it > 0f }
 
     private val settingsRepository by lazy { SettingsRepository(service) }
     private val telephonyManager by lazy { service.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }
@@ -296,6 +300,25 @@ class DuoOverlayHandler(
     }
     private var isTimeReceiverRegistered = false
 
+    private var foregroundPackage: String? = null
+    private var isOnLauncher = false
+
+    fun onForegroundPackage(packageName: String?) {
+        if (packageName == null || packageName == foregroundPackage) return
+        foregroundPackage = packageName
+        val onLauncher = packageName == LauncherUtils.currentLauncher(service)
+        if (onLauncher == isOnLauncher) return
+        isOnLauncher = onLauncher
+        mainHandler.post { overlayView?.showTime = shouldShowTime() }
+    }
+
+    private fun shouldShowTime(): Boolean {
+        if (!settingsRepository.isDuoShowTimeEnabled()) return false
+        if (!isOnLauncher || !settingsRepository.isDuoHideTimeOnLauncherEnabled()) return true
+        val keyguard = service.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return isScreenOff || keyguard?.isKeyguardLocked == true
+    }
+
     private fun updateCurrentTime() {
         val is24Hour = DateFormat.is24HourFormat(service)
         val pattern = if (is24Hour) "H:mm" else "h:mm"
@@ -341,6 +364,8 @@ class DuoOverlayHandler(
         private set
 
     private var isIslandVisible = false
+    private var isIslandExpanded = false
+    private var isIslandDismissed = false
     private var isShadeExpanded = false
 
     fun setShadeExpanded(expanded: Boolean) {
@@ -352,12 +377,51 @@ class DuoOverlayHandler(
 
     private fun shouldHideForShade(): Boolean = isShadeExpanded && settingsRepository.isDuoHideOnShadeEnabled()
 
-    fun setIslandVisible(visible: Boolean) {
-        isIslandVisible = visible
+    fun setIslandExpanded(expanded: Boolean) {
+        isIslandExpanded = expanded
         mainHandler.post { overlayView?.isYieldingToIsland = shouldYieldToIsland() }
     }
 
-    private fun shouldYieldToIsland(): Boolean = isIslandVisible && settingsRepository.isDuoIslandCombined()
+    fun setIslandVisible(visible: Boolean) {
+        isIslandVisible = visible
+        mainHandler.post {
+            overlayView?.isYieldingToIsland = shouldYieldToIsland()
+            overlayView?.islandColor = matchedIslandColor()
+            overlayView?.let(::applyIslandOutline)
+        }
+    }
+
+    private fun applyIslandOutline(view: DuoOverlayView) {
+        if (!isIslandVisible || !settingsRepository.isIslandBorderOutlineEnabled() || !settingsRepository.isDuoOutlineEnabled()) {
+            view.islandOutlineColor = null
+            return
+        }
+        view.islandOutlineColor = runCatching { Color.parseColor(settingsRepository.getIslandBorderOutlineColor()) }
+            .getOrElse { Color.parseColor(SettingsRepository.ISLAND_BORDER_OUTLINE_DEFAULT_COLOR) }
+        view.islandOutlineThicknessPx =
+            settingsRepository.getIslandBorderOutlineThickness().coerceIn(0.5f, 5f) * service.resources.displayMetrics.density
+    }
+
+    fun setIslandDismissed(dismissed: Boolean) {
+        mainHandler.post {
+            if (isIslandDismissed == dismissed) return@post
+            isIslandDismissed = dismissed
+            overlayView?.isYieldingToIsland = shouldYieldToIsland()
+            if (settingsRepository.isDuoOnlyWhenIslandDismissed()) updateState()
+        }
+    }
+
+    private fun matchedIslandColor(): Int? =
+        if (isIslandVisible && settingsRepository.isDuoMatchIslandColorsEnabled()) {
+            com.sameerasw.essentials.island.ui.IslandColorBridge.color
+        } else {
+            null
+        }
+
+    private fun shouldYieldToIsland(): Boolean =
+        (settingsRepository.isDuoIslandCombined() &&
+            if (settingsRepository.getDuoIslandCombinedMode() == SettingsRepository.DUO_ISLAND_COMBINED_MODE_DYNAMIC) isIslandExpanded else isIslandVisible) ||
+            (settingsRepository.isDuoOnlyWhenIslandDismissed() && !isIslandDismissed)
 
     fun setFullscreen(fullscreen: Boolean) {
         if (isFullscreen != fullscreen) {
@@ -375,6 +439,7 @@ class DuoOverlayHandler(
             settingsRepository.isDuoDisableInteractionsInFullscreenEnabled()
 
     var openBrief: (() -> Unit)? = null
+    var showIsland: (() -> Unit)? = null
 
     fun init() {
         windowManager = service.getSystemService(AccessibilityService.WINDOW_SERVICE) as? WindowManager
@@ -389,6 +454,7 @@ class DuoOverlayHandler(
 
     fun onUserPresent() {
         overlayView?.isLockedHidden = shouldHideForLock()
+        overlayView?.showTime = shouldShowTime()
     }
 
     private fun shouldHideForLock(): Boolean =
@@ -463,11 +529,12 @@ class DuoOverlayHandler(
     fun onConfigurationChanged(newConfig: Configuration) {
         val isNightMode = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         overlayView?.isDarkTheme = isNightMode
+        overlayView?.refreshColors()
         updateState()
     }
 
     fun updateState() {
-        if (!settingsRepository.isDuoEnabled()) {
+        if (!settingsRepository.isDuoEnabled() || ExternalIsland.duoActive) {
             removeOverlay()
             return
         }
@@ -884,6 +951,15 @@ class DuoOverlayHandler(
 
             if (overlayView == null) {
                 overlayView = DuoOverlayView(service)
+                com.sameerasw.essentials.island.ui.IslandColorBridge.listener = { color ->
+                    mainHandler.post { overlayView?.islandColor = matchedIslandColor() }
+                }
+                com.sameerasw.essentials.island.ui.IslandSurfaceBridge.listener = {
+                    mainHandler.post {
+                        overlayView?.isIslandExpanded = com.sameerasw.essentials.island.ui.IslandSurfaceBridge.expansion > 0f
+                        overlayView?.invalidate()
+                    }
+                }
             }
 
             overlayView?.apply {
@@ -894,7 +970,30 @@ class DuoOverlayHandler(
                 this.timeTextScale = settingsRepository.getDuoTimeTextScale()
                 this.arcThicknessPx = settingsRepository.getDuoArcThickness() * density
                 this.dotRadiusPx = settingsRepository.getDuoDotSize() * density
+                this.isOutlineEnabled = settingsRepository.isDuoOutlineEnabled()
+                this.outlineThicknessPx = settingsRepository.getDuoOutlineThickness() * density
+                this.outlineOpacity = settingsRepository.getDuoOutlineOpacity()
+                this.outlineColorMode = settingsRepository.getDuoOutlineColorMode()
+                applyIslandOutline(this)
                 this.isDarkTheme = isNightMode
+                this.isShadowEnabled = settingsRepository.isDuoShadowEnabled()
+                this.shadowBlurPx = settingsRepository.getIslandShadowBlur() * density
+                this.shadowSpreadPx = settingsRepository.getIslandShadowSpread() * density
+                this.shadowOffsetYPx = settingsRepository.getIslandShadowOffsetY() * density
+                this.shadowOpacity = settingsRepository.getIslandShadowOpacity()
+                val invertedShadow = isNightMode && settingsRepository.isIslandShadowInvertDarkEnabled()
+                this.shadowColor = when {
+                    settingsRepository.isIslandShadowDynamicEnabled() -> matchedIslandColor()
+                        ?: if (settingsRepository.isDuoUseMaterialYouEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            service.getColor(android.R.color.system_accent1_200)
+                        } else {
+                            runCatching { Color.parseColor(settingsRepository.getDuoCustomColor()) }.getOrDefault(Color.WHITE)
+                        }
+                    invertedShadow -> Color.WHITE
+                    else -> Color.BLACK
+                }
+                this.islandShadowWhen = settingsRepository.getIslandShadowWhen()
+                    .takeIf { settingsRepository.isIslandEnabled() && settingsRepository.isIslandShadowEnabled() }
                 this.isScreenOff = this@DuoOverlayHandler.isScreenOff
                 this.isFullscreen = shouldHideForFullscreen()
                 this.isYieldingToIsland = shouldYieldToIsland()
@@ -904,10 +1003,16 @@ class DuoOverlayHandler(
                 this.hideWhenScreenOff = if (areUnsupportedFeaturesEnabled) settingsRepository.isDuoHideWhenScreenOffEnabled() else true
                 this.hideWhenScreenOffOnlyIdle = if (areUnsupportedFeaturesEnabled) settingsRepository.isDuoHideWhenScreenOffOnlyIdleEnabled() else false
                 this.useMaterialYouColors = settingsRepository.isDuoUseMaterialYouEnabled()
+                val matchIsland = settingsRepository.isDuoMatchIslandColorsEnabled()
+                com.sameerasw.essentials.island.ui.IslandColorBridge.enabled = matchIsland
+                this.matchIslandColors = matchIsland
+                this.isAdaptiveContrast = settingsRepository.isDuoAdaptiveContrastEnabled()
+                this.islandColor = matchedIslandColor()
                 try {
                     this.customColor = Color.parseColor(settingsRepository.getDuoCustomColor())
                 } catch (_: Exception) {}
                 this.isBatteryChargingColorEnabled = settingsRepository.isDuoBatteryChargingColorEnabled()
+                this.isChargingTracerLoopEnabled = settingsRepository.isDuoBatteryChargingAnimationLoopEnabled()
                 val chargingColorStr = settingsRepository.getDuoBatteryChargingColor()
                 if (chargingColorStr.equals("auto", ignoreCase = true)) {
                     this.isChargingColorAuto = true
@@ -937,7 +1042,7 @@ class DuoOverlayHandler(
                 this.isBatteryPercentageOnlyColored = settingsRepository.isDuoBatteryPercentageOnlyColoredEnabled()
                 this.showNetworks = settingsRepository.isDuoShowNetworksEnabled()
                 this.isDifferentiateWifi = settingsRepository.isDuoDifferentiateWifiEnabled()
-                this.showTime = settingsRepository.isDuoShowTimeEnabled()
+                this.showTime = shouldShowTime()
                 this.showMedia = settingsRepository.isDuoShowMediaEnabled()
                 this.isRotateAlbumArt = settingsRepository.isDuoRotateAlbumArtEnabled()
                 this.showProgress = settingsRepository.isDuoShowProgressEnabled()
@@ -969,13 +1074,16 @@ class DuoOverlayHandler(
                 unregisterTimeReceiver()
             }
 
-            val isTouchEnabled = !hideForOrientation && !shouldBlockTouchForFullscreen() && (settingsRepository.getDuoTapAction() != null ||
+            val onlyWhenDismissed = settingsRepository.isDuoOnlyWhenIslandDismissed()
+            val hasGestures = settingsRepository.getDuoTapAction() != null ||
                 settingsRepository.isDuoTapForBriefActive() ||
                 settingsRepository.getDuoDoubleTapAction() != null ||
                 settingsRepository.getDuoLongPressAction() != null ||
                 settingsRepository.getDuoSwipeDownAction() != null ||
                 settingsRepository.getDuoSlideMode() != "none" ||
-                settingsRepository.isDuoSlideTrackEnabled())
+                settingsRepository.isDuoSlideTrackEnabled()
+            val isTouchEnabled = !hideForOrientation && !shouldBlockTouchForFullscreen() &&
+                if (onlyWhenDismissed) isIslandDismissed else hasGestures
 
             if (isTouchEnabled) {
                 if (duoTouchHandler == null) {
@@ -988,6 +1096,7 @@ class DuoOverlayHandler(
                     this.cameraRadiusPx = cameraRadiusPx
                     this.ringRadiusScale = settingsRepository.getDuoRingRadius()
                     this.openBrief = this@DuoOverlayHandler.openBrief
+                    this.showIsland = this@DuoOverlayHandler.showIsland.takeIf { onlyWhenDismissed }
                 }
 
                 if (touchAnchorView == null) {
@@ -1368,7 +1477,7 @@ class DuoOverlayHandler(
                 isOverlayAdded = false
                 val remove = {
                     if (!isOverlayAdded) {
-                        SharedOverlayWindow.detach(SharedOverlayWindow.Layer.Duo)
+                        SharedOverlayWindow.detach(SharedOverlayWindow.Layer.Duo, fading)
                     }
                 }
                 if (animate) fading.playExit(remove) else remove()
@@ -1395,6 +1504,8 @@ class DuoOverlayHandler(
     }
 
     fun destroy() {
+        com.sameerasw.essentials.island.ui.IslandColorBridge.listener = null
+        com.sameerasw.essentials.island.ui.IslandColorBridge.enabled = false
         removeOverlay(animate = false)
         overlayView = null
         touchAnchorView = null

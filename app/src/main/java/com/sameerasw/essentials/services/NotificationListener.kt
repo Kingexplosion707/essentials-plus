@@ -9,6 +9,8 @@
 
 package com.sameerasw.essentials.services
 
+import com.sameerasw.essentials.liveupdates.LiveUpdatesEngine
+import com.sameerasw.essentials.mediachip.MediaChipController
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.utils.AppIconUtil
 import android.graphics.drawable.Icon
@@ -82,11 +84,13 @@ class NotificationListener : NotificationListenerService() {
     interface NotificationAlertListener {
         fun onNotificationAlertPosted(alert: ActiveNotificationAlert)
         fun onNotificationAlertRemoved(key: String)
+        fun onNotificationAlertsInvalidated() {}
     }
 
     companion object {
         private const val MAX_CONTENT_IMAGE_PX = 1080
         private const val PROGRESS_REFRESH_DEBOUNCE_MS = 250L
+        private const val DND_RERANK_DELAY_MS = 1000L
         const val FAKE_LIVE_UPDATE_TAG = "fake_live_update"
         private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private val OTP_SKIPPED_CATEGORIES = setOf(
@@ -103,8 +107,15 @@ class NotificationListener : NotificationListenerService() {
         )
 
         const val ACTION_LIKE_CURRENT_SONG = "com.sameerasw.essentials.ACTION_LIKE_CURRENT_SONG"
+        const val EXTRA_LIKE_TARGET_PACKAGE = "like_target_package"
         const val ACTION_REQUEST_AMBIENT_GLANCE =
             "com.sameerasw.essentials.ACTION_REQUEST_AMBIENT_GLANCE"
+
+        @Volatile
+        private var latestProgress: List<ProgressNotificationData> = emptyList()
+
+        @Volatile
+        private var latestNavigation: NavigationNotificationData? = null
 
         private var latestArtBitmap: Bitmap? = null
         private var latestArtHash: Long = -1L
@@ -126,12 +137,12 @@ class NotificationListener : NotificationListenerService() {
         }
 
         fun notifyNavigationListeners(data: NavigationNotificationData?) {
+            latestNavigation = data
             val listenersCopy = synchronized(navigationListeners) { navigationListeners.toList() }
             listenersCopy.forEach { it.onNavigationNotificationUpdated(data) }
         }
 
-        fun getLatestNavigationNotification(): NavigationNotificationData? =
-            instance?.extractLatestNavigationNotification()
+        fun getLatestNavigationNotification(): NavigationNotificationData? = latestNavigation
 
         fun addNotificationAlertListener(listener: NotificationAlertListener) {
             synchronized(alertListeners) {
@@ -157,6 +168,20 @@ class NotificationListener : NotificationListenerService() {
             listenersCopy.forEach { it.onNotificationAlertRemoved(key) }
         }
 
+        fun notifyAlertsInvalidated() {
+            val listenersCopy = synchronized(alertListeners) { alertListeners.toList() }
+            listenersCopy.forEach { it.onNotificationAlertsInvalidated() }
+        }
+
+        fun dismissSilentNotifications() {
+            val listener = instance ?: return
+            runCatching {
+                listener.activeNotifications?.forEach { sbn ->
+                    if (sbn.isClearable && !sbn.isOngoing && listener.isSilentNotification(sbn)) listener.cancelNotification(sbn.key)
+                }
+            }
+        }
+
         fun dismissNotification(key: String) {
             try {
                 instance?.cancelNotification(key)
@@ -178,6 +203,7 @@ class NotificationListener : NotificationListenerService() {
         }
 
         fun notifyProgressListeners(all: List<ProgressNotificationData>) {
+            latestProgress = all
             val listenersCopy = synchronized(progressListeners) { progressListeners.toList() }
             val latest = all.firstOrNull()
             listenersCopy.forEach {
@@ -186,11 +212,9 @@ class NotificationListener : NotificationListenerService() {
             }
         }
 
-        fun getLatestProgressNotification(): ProgressNotificationData? =
-            instance?.extractLatestProgressNotification()
+        fun getLatestProgressNotification(): ProgressNotificationData? = latestProgress.firstOrNull()
 
-        fun getProgressNotifications(): List<ProgressNotificationData> =
-            instance?.extractProgressNotifications().orEmpty()
+        fun getProgressNotifications(): List<ProgressNotificationData> = latestProgress
 
         fun getCachedBitmap(hash: Long): Bitmap? = if (latestArtHash == hash) latestArtBitmap else null
 
@@ -276,7 +300,7 @@ class NotificationListener : NotificationListenerService() {
                 intent: Intent?,
             ) {
                 if (intent?.action == ACTION_LIKE_CURRENT_SONG) {
-                    handleLikeSongAction()
+                    handleLikeSongAction(intent.getStringExtra(EXTRA_LIKE_TARGET_PACKAGE))
                 } else if (intent?.action == ACTION_REQUEST_AMBIENT_GLANCE) {
                     populateActiveUnreadNotifications()
                     handleRequestAmbientGlance()
@@ -326,10 +350,15 @@ class NotificationListener : NotificationListenerService() {
         val map = rankingMap ?: currentRanking ?: return false
         val ranking = Ranking()
         if (!map.getRanking(sbn.key, ranking)) return false
-        val peekSuppressed =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                ranking.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK != 0
-        return !ranking.matchesInterruptionFilter() || peekSuppressed
+        val suppressedEffects =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK or
+                    NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST
+            } else {
+                0
+            }
+        val visualSuppressed = suppressedEffects != 0 && ranking.suppressedVisualEffects and suppressedEffects != 0
+        return !ranking.matchesInterruptionFilter() || visualSuppressed
     }
 
     private fun otpCodeOf(sbn: StatusBarNotification): String? {
@@ -350,10 +379,10 @@ class NotificationListener : NotificationListenerService() {
             .joinToString("\n")
     }
 
-    private fun populateActiveUnreadNotifications() {
+    private fun populateActiveUnreadNotifications(active: Array<StatusBarNotification>? = safeActiveNotifications()) {
         unreadNotifications.clear()
         try {
-            safeActiveNotifications()?.forEach { sbn ->
+            active?.forEach { sbn ->
                 if (!sbn.isOngoing &&
                     sbn.packageName != packageName &&
                     !isMediaNotification(sbn) &&
@@ -372,7 +401,11 @@ class NotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        populateActiveUnreadNotifications()
+        scheduleProgressRefresh()
+        LiveUpdatesEngine.attach(this)
+        MediaChipController.attach(this)
+        val initialNotifications = safeActiveNotifications()
+        populateActiveUnreadNotifications(initialNotifications)
         try {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             isScreenLocked = !pm.isInteractive
@@ -392,14 +425,14 @@ class NotificationListener : NotificationListenerService() {
 
             // Calls already in progress when the listener (re)connects.
             CallStateRepository.clearNotificationCalls()
-            safeActiveNotifications()?.filter { CallNotificationParser.isCall(it) && it.packageName != packageName }
+            initialNotifications?.filter { CallNotificationParser.isCall(it) && it.packageName != packageName }
                 ?.forEach { CallStateRepository.onCallNotificationPosted(applicationContext, it) }
             ChronometerRepository.clear()
-            safeActiveNotifications()?.filter { it.packageName != packageName && ChronometerRepository.isCandidate(it) }
+            initialNotifications?.filter { it.packageName != packageName && ChronometerRepository.isCandidate(it) }
                 ?.forEach { ChronometerRepository.onPosted(applicationContext, it) }
 
             // Initial discovery from active notifications
-            safeActiveNotifications()?.forEach { sbn ->
+            initialNotifications?.forEach { sbn ->
                 val pkg = sbn.packageName
                 val isSystem = pkg == "android" || pkg == "com.android.systemui"
                 val isMaps = pkg == "com.google.android.apps.maps"
@@ -594,6 +627,10 @@ class NotificationListener : NotificationListenerService() {
     override fun onDestroy() {
         super.onDestroy()
         instance = null
+        latestProgress = emptyList()
+        latestNavigation = null
+        LiveUpdatesEngine.detach()
+        MediaChipController.detach()
         progressDestroyed = true
         progressHandler.removeCallbacks(progressRefreshRunnable)
         progressExecutor.shutdownNow()
@@ -621,7 +658,7 @@ class NotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun handleLikeSongAction() {
+    private fun handleLikeSongAction(targetPackage: String?) {
         try {
             val mediaSessionManager =
                 getSystemService(MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
@@ -639,10 +676,14 @@ class NotificationListener : NotificationListenerService() {
                     true,
                 )
 
-            // STRICT: Only target playing sessions
+            // STRICT: Only target playing sessions unless a player was picked
             val activeSession =
                 sessions.firstOrNull {
-                    it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+                    if (targetPackage != null) {
+                        it.packageName == targetPackage
+                    } else {
+                        it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+                    }
                 } ?: return
 
             if (isLikedState(activeSession)) {
@@ -662,8 +703,10 @@ class NotificationListener : NotificationListenerService() {
             if (playbackState != null) {
                 for (action in playbackState.customActions) {
                     val name = action.name.toString()
+                    if (name.contains("Dislike", ignoreCase = true) || name.contains("Playlist", ignoreCase = true)) continue
                     val isLike =
-                        name.contains("Like", ignoreCase = true) ||
+                        com.sameerasw.essentials.island.plugins.media.MediaSessionSource.isLikeAction(action) ||
+                            name.contains("Like", ignoreCase = true) ||
                             name.contains("Heart", ignoreCase = true) ||
                             name.contains("Favorite", ignoreCase = true) ||
                             name.contains("Love", ignoreCase = true) ||
@@ -730,6 +773,8 @@ class NotificationListener : NotificationListenerService() {
 
     private fun isLikedState(activeSession: android.media.session.MediaController): Boolean {
         try {
+            if (com.sameerasw.essentials.island.plugins.media.MediaSessionSource.hasFilledLikeIcon(this, activeSession)) return true
+
             // 1. Check Metadata
             val metadata = activeSession.metadata
             if (metadata != null) {
@@ -762,6 +807,9 @@ class NotificationListener : NotificationListenerService() {
 
                     val isAlreadyLikedState =
                         name.contains("Unlike", ignoreCase = true) ||
+                            name.contains("Undo like", ignoreCase = true) ||
+                            name.contains("Remove like", ignoreCase = true) ||
+                            name.contains("Unfavorite", ignoreCase = true) ||
                             name.contains("Unheart", ignoreCase = true) ||
                             name.contains("Remove from collection", ignoreCase = true) ||
                             name.contains("Remove from library", ignoreCase = true) ||
@@ -1102,9 +1150,10 @@ class NotificationListener : NotificationListenerService() {
             scheduleProgressRefresh()
         }
 
-        if (isHandledAsProgress(sbn)) {
+        if (isHandledAsProgress(sbn) || isSuppressedByBubble(sbn)) {
+            // Checked before the repost filter: opening a bubble only flips a flag, so the update looks like an unchanged repost
             notifyAlertRemoved(sbn.key)
-        } else if (!isRepost && isHeadsUpNotification(sbn, rankingMap, allowSilent = true)) {
+        } else if (!isRepost && !isBubbleAlert(sbn) && isHeadsUpNotification(sbn, rankingMap, allowSilent = true)) {
             runOffMain {
                 val alert = extractNotificationAlert(sbn)?.copy(
                     isSilent = isSilentNotification(sbn, rankingMap),
@@ -1925,8 +1974,7 @@ class NotificationListener : NotificationListenerService() {
 
         if (bitmap == null) {
             try {
-                val appIconDrawable = AppIconUtil.islandAppIcon(this, sbn.packageName)
-                bitmap = AppUtil.drawableToBitmap(appIconDrawable)
+                bitmap = AppIconUtil.islandAppIconBitmap(this, sbn.packageName)
             } catch (_: Exception) {}
         }
 
@@ -1965,6 +2013,14 @@ class NotificationListener : NotificationListenerService() {
     @Volatile
     private var progressDestroyed = false
     private val alertHandler = Handler(Looper.getMainLooper())
+    private val dndRerankRunnable = Runnable { notifyAlertsInvalidated() }
+
+    // Rankings are recomputed shortly after the filter changes
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        super.onInterruptionFilterChanged(interruptionFilter)
+        alertHandler.removeCallbacks(dndRerankRunnable)
+        alertHandler.postDelayed(dndRerankRunnable, DND_RERANK_DELAY_MS)
+    }
     private val alertExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val progressHandler = Handler(Looper.getMainLooper())
     private val progressExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -2020,9 +2076,7 @@ class NotificationListener : NotificationListenerService() {
     fun refreshProgressNow() = scheduleProgressRefresh()
 
     private fun isFakeLiveUpdate(sbn: StatusBarNotification): Boolean =
-        com.sameerasw.essentials.BuildConfig.DEBUG && sbn.packageName == packageName && sbn.tag == FAKE_LIVE_UPDATE_TAG
-
-    fun extractLatestProgressNotification(): ProgressNotificationData? = extractProgressNotifications().firstOrNull()
+        com.sameerasw.essentials.BuildConfig.DEV_BUILD && sbn.packageName == packageName && sbn.tag == FAKE_LIVE_UPDATE_TAG
 
     fun extractProgressNotifications(): List<ProgressNotificationData> {
         val active = (safeActiveNotifications() ?: return emptyList()).toList() + LiveUpdateSnoozer.snoozedNotifications()
@@ -2146,7 +2200,7 @@ class NotificationListener : NotificationListenerService() {
 
     private fun hubAlertOf(sbn: StatusBarNotification, rankingMap: RankingMap?): ActiveNotificationAlert? {
         if (sbn.packageName == packageName || !hasReadableExtras(sbn) || isMediaNotification(sbn)) return null
-        if (isHandledAsProgress(sbn) || isShownByDedicatedFeature(sbn)) return null
+        if (isHandledAsProgress(sbn) || isShownByDedicatedFeature(sbn) || isSuppressedByBubble(sbn)) return null
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0 && !isStandaloneSummary(sbn)) return null
         val silent = isSilentNotification(sbn, rankingMap)
         return extractNotificationAlert(sbn)?.copy(
@@ -2158,6 +2212,25 @@ class NotificationListener : NotificationListenerService() {
             timestamp = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis(),
         )
     }
+
+    // While unlocked, SystemUI announces a bubbled notification through the bubble itself (flyout and badge) instead of a heads-up, so the island would duplicate it.
+    // Reads the live keyguard state: isScreenLocked is cleared by ACTION_USER_PRESENT, which SystemUI sends and a RECEIVER_NOT_EXPORTED receiver never gets
+    private fun isBubbleAlert(sbn: StatusBarNotification): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (sbn.notification.flags and Notification.FLAG_BUBBLE) != 0 &&
+            isUnlockedAndInteractive()
+
+    private fun isUnlockedAndInteractive(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return false
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as? android.app.KeyguardManager ?: return false
+        return pm.isInteractive && !keyguard.isKeyguardLocked
+    }
+
+    // Set by SystemUI once the user opens the bubble: the conversation is on screen and the notification is hidden from the shade
+    private fun isSuppressedByBubble(sbn: StatusBarNotification): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (sbn.notification.flags and Notification.FLAG_BUBBLE) != 0 &&
+            sbn.notification.bubbleMetadata?.isNotificationSuppressed == true
 
     private fun isShownByDedicatedFeature(sbn: StatusBarNotification): Boolean {
         val settings = SettingsRepository(applicationContext)
@@ -2348,8 +2421,7 @@ class NotificationListener : NotificationListenerService() {
 
         var appIcon: Bitmap? = null
         try {
-            val appIconDrawable = AppIconUtil.islandAppIcon(this, sbn.packageName)
-            appIcon = AppUtil.drawableToBitmap(appIconDrawable)
+            appIcon = AppIconUtil.islandAppIconBitmap(this, sbn.packageName)
         } catch (_: Exception) {}
 
         val EXTRA_CONVERSATION_ICON_KEY = "android.conversationIcon"
@@ -2376,8 +2448,12 @@ class NotificationListener : NotificationListenerService() {
         val groupName =
             if (isGroupConversation) groupNameFrom(conversationTitle, title, messageSender) else null
 
+        val skipChatPicture =
+            SettingsRepository(this).loadIslandNotifSkipChatPictureApps().any { it.isEnabled && it.packageName == sbn.packageName }
         val chatIcon =
-            if (groupName != null) {
+            if (skipChatPicture) {
+                null
+            } else if (groupName != null) {
                 conversationIcon ?: conversationShortcutIcon(sbn) ?: largeIconBitmap?.takeIf { large -> personAvatar?.let { !large.sameAs(it) } ?: true }
             } else {
                 val shortcutIcon = if (conversationIcon == null && personAvatar == null && largeIconBitmap == null) conversationShortcutIcon(sbn) else null
@@ -2391,39 +2467,19 @@ class NotificationListener : NotificationListenerService() {
             }
         }
 
-        var bitmap: Bitmap? = if (groupName != null) chatIcon else personAvatar
-        if (bitmap == null) {
-            try {
-                val largeIcon = notif.getLargeIcon()
-                if (largeIcon != null) {
-                    val drawable = largeIcon.loadDrawable(this)
-                    if (drawable != null) {
-                        bitmap = AppUtil.drawableToBitmap(drawable)
-                    }
-                }
-            } catch (_: Exception) {}
-        }
-
-        if (bitmap == null) {
-            try {
-                val smallIcon = notif.smallIcon
-                if (smallIcon != null) {
-                    val drawable = smallIcon.loadDrawable(this)
-                    if (drawable != null) {
-                        bitmap = AppUtil.drawableToBitmap(drawable)
-                    }
-                }
-            } catch (_: Exception) {}
-        }
-
-        if (bitmap == null) {
-            bitmap = appIcon
+        var bitmap: Bitmap? = if (skipChatPicture) null else if (groupName != null) chatIcon else personAvatar
+        if (bitmap == null && !skipChatPicture) {
+            bitmap = largeIconBitmap
         }
 
         var smallIconBitmap: Bitmap? = null
         try {
             notif.smallIcon?.loadDrawable(this)?.let { smallIconBitmap = AppUtil.drawableToBitmap(it) }
         } catch (_: Exception) {}
+
+        if (bitmap == null) {
+            bitmap = smallIconBitmap ?: appIcon
+        }
 
         val themedBubble = SettingsRepository(this).isIslandNotifThemedBubbleActive()
         val paletteSource = if (themedBubble) {
@@ -2475,6 +2531,7 @@ class NotificationListener : NotificationListenerService() {
             text = text,
             icon = bitmap,
             contentIntent = notif.contentIntent,
+            autoCancel = (notif.flags and Notification.FLAG_AUTO_CANCEL) != 0,
             appColor = appColor,
             senderName = senderName,
             appName = appName,

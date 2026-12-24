@@ -17,10 +17,12 @@ val sentryAuthToken: String? =
     } ?: System.getenv("SENTRY_AUTH_TOKEN")
 
 sentry {
-    org.set("sameeraswcom")
-    projectName.set("essentials")
+    org.set("655085")
+    projectName.set("2978356")
+    url.set("https://ap-sng-8-sourcemaps.betterstackdata.com")
     authToken.set(sentryAuthToken)
 
+    ignoredBuildTypes.set(setOf("debug"))
     includeProguardMapping.set(true)
     autoUploadProguardMapping.set(sentryAuthToken != null)
     includeSourceContext.set(false)
@@ -31,6 +33,13 @@ sentry {
     tracingInstrumentation.enabled.set(false)
     includeDependenciesReport.set(false)
     telemetry.set(false)
+}
+
+composeCompiler {
+    if (providers.gradleProperty("composeReports").isPresent) {
+        reportsDestination.set(layout.buildDirectory.dir("compose_reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose_reports"))
+    }
 }
 
 kotlin {
@@ -132,22 +141,45 @@ android {
         applicationId = "com.sameerasw.essentials"
         minSdk = 26
         targetSdk = 37
-        versionCode = 74
-        versionName = "21.3-beta.1"
+        versionCode = 81
+        versionName = "23.3-beta.1"
 
-        val whatsNewCounter = 8
+        val whatsNewCounter = 11
         buildConfigField("int", "WHATS_NEW_COUNTER", whatsNewCounter.toString())
-        buildConfigField("int", "REQUIRED_WEAR_VERSION_CODE", "8")
+        buildConfigField("int", "REQUIRED_WEAR_VERSION_CODE", "10")
+        buildConfigField("boolean", "DEV_BUILD", "false")
+        buildConfigField("boolean", "LINK_SHORTENER_ENABLED", "true")
+
+        manifestPlaceholders["airsyncBridgePermission"] = "com.sameerasw.permission.ESSENTIALS_AIRSYNC_BRIDGE"
+        manifestPlaceholders["externalControlPermissionGroup"] = "com.sameerasw.essentials.permission-group.EXTERNAL_CONTROL"
+        manifestPlaceholders["externalControlPermission"] = "com.sameerasw.essentials.permission.EXTERNAL_CONTROL"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DEV_BUILD", "true")
+        }
+
+        create("sideBySide") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".debug"
+            matchingFallbacks += listOf("debug")
+            manifestPlaceholders["airsyncBridgePermission"] =
+                "com.sameerasw.essentials.debug.permission.ESSENTIALS_AIRSYNC_BRIDGE"
+            manifestPlaceholders["externalControlPermissionGroup"] =
+                "com.sameerasw.essentials.debug.permission-group.EXTERNAL_CONTROL"
+            manifestPlaceholders["externalControlPermission"] =
+                "com.sameerasw.essentials.debug.permission.EXTERNAL_CONTROL"
+        }
+
 //        optimized dev build
 //           debug {
 //              isMinifyEnabled = true
 //              isShrinkResources = true
 //              isDebuggable = false
+//              buildConfigField("boolean", "DEV_BUILD", "false")
 //              proguardFiles(
 //                  getDefaultProguardFile("proguard-android-optimize.txt"),
 //                  "proguard-rules.pro"
@@ -218,7 +250,6 @@ dependencies {
     implementation(libs.androidx.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.genai.schema)
-    implementation(libs.material)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.foundation.layout)
     implementation(libs.androidx.foundation)
@@ -232,22 +263,21 @@ dependencies {
     // Shizuku
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
-    implementation("com.github.d4rken-org.porter-api:shizuku-bridge:+")
+    implementation("com.github.d4rken-org.porter-api:shizuku-bridge:0.9.0")
     implementation(libs.androidx.car.app)
 
     // Hidden API Bypass
     implementation(libs.hiddenapibypass)
+    implementation(libs.libsu.service)
 
-    // Gson for JSON serialization
-    implementation(libs.gson.v2140)
     implementation(libs.androidx.palette)
+    implementation(libs.material.kolor)
 
     // Reorderable library
     implementation(libs.reorderable)
 
     // Volume Long Press
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.api.v1315)
 
     // Google Maps & Location
     implementation(libs.play.services.location)
@@ -256,6 +286,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.gson)
     implementation(project(":island-sdk"))
+    implementation(project(":island-sdk-compose"))
+    implementation(project(":island-bridge"))
 
     // Kotlin Reflect for dynamic sealed class serialization
     implementation(kotlin("reflect"))
@@ -268,10 +300,7 @@ dependencies {
 
     // Watermark dependencies
     implementation(libs.androidx.exifinterface)
-    implementation(libs.androidx.compose.material.icons.extended) // Compatible with Compose BOM
 
-    // GSMArena Parsing
-    implementation(libs.jsoup)
     implementation(libs.sentry.android)
     implementation(libs.androidx.graphics.shapes)
 
@@ -282,12 +311,6 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.ui)
-
-    // RemoteIntent support
-    implementation(libs.androidx.wear.remote.interactions.v110alpha02)
-
-    // tandard wearable library
-    implementation(libs.play.services.wearable.v1900)
 
     // Lottie for animations
     implementation(libs.lottie.compose)
@@ -303,4 +326,7 @@ dependencies {
     // QR Code Engine
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
+
+    implementation(libs.play.services.base)
+    implementation(libs.play.services.mlkit.subject.segmentation)
 }

@@ -17,7 +17,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +33,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.sameerasw.essentials.ui.modifiers.appMarquee
+import com.sameerasw.essentials.ui.theme.LocalUiDesign
+import com.sameerasw.essentials.ui.theme.UiDesign
 import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
@@ -46,10 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.sameerasw.essentials.ui.modifiers.consumeHorizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -86,27 +85,11 @@ fun FavoriteCarousel(
 
     val carouselState = rememberCarouselState { pinnedFeatures.size }
 
-    val nestedScrollConnection =
-        remember {
-            object : NestedScrollConnection {
-                override fun onPostScroll(
-                    consumed: Offset,
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset =
-                    if (available.x != 0f) {
-                        Offset(x = available.x, y = 0f)
-                    } else {
-                        Offset.Zero
-                    }
-            }
-        }
-
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .nestedScroll(nestedScrollConnection),
+                .consumeHorizontalScroll(),
     ) {
         HorizontalMultiBrowseCarousel(
             state = carouselState,
@@ -208,7 +191,9 @@ private fun FavoriteTile(
 
     val isDarkTheme = isSystemInDarkTheme()
     val iconColor =
-        if (isDarkTheme) {
+        if (LocalUiDesign.current == UiDesign.ONE_UI) {
+            MaterialTheme.colorScheme.onSurface
+        } else if (isDarkTheme) {
             ColorUtil.getPastelColorFor(resolvedTitle)
         } else {
             ColorUtil.getVibrantColorFor(resolvedTitle)
@@ -270,7 +255,7 @@ private fun FavoriteTile(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .basicMarquee(),
+                        .appMarquee(),
             )
         }
 

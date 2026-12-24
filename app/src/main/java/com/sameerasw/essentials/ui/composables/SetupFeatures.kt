@@ -9,7 +9,10 @@
 
 package com.sameerasw.essentials.ui.composables
 
+import com.sameerasw.essentials.domain.DIYTabs
 import com.sameerasw.essentials.translation.TranslatableText
+import com.sameerasw.essentials.domain.registry.AppSettingsRegistry
+import com.sameerasw.essentials.ui.navigation.Destinations
 import com.sameerasw.essentials.ui.navigation.LocalSelectedFeatureIds
 import com.sameerasw.essentials.ui.navigation.LocalListPaneWidth
 import androidx.compose.foundation.layout.width
@@ -22,6 +25,7 @@ import com.sameerasw.essentials.BuildConfig
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sameerasw.essentials.ui.components.rememberPullTitleHeaderState
 import com.sameerasw.essentials.ui.components.PullTitleHeader
+import com.sameerasw.essentials.ui.components.HeaderClockShape
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -46,15 +50,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.sameerasw.essentials.utils.rememberDeviceUserFirstName
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,21 +67,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
-import com.sameerasw.essentials.FeatureSettingsActivity
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.modes.ModesController
+import com.sameerasw.essentials.domain.registry.WhatsNewRegistry
 import com.sameerasw.essentials.domain.registry.FeatureRegistry
 import com.sameerasw.essentials.domain.registry.PermissionRegistry
 import com.sameerasw.essentials.domain.registry.QSTileRegistry
-import com.sameerasw.essentials.ui.activities.PixelSearchbarSettingsActivity
-import com.sameerasw.essentials.ui.activities.WallpaperActivity
-import com.sameerasw.essentials.ui.activities.YourAndroidActivity
 import com.sameerasw.essentials.ui.components.FavoriteCarousel
 import com.sameerasw.essentials.ui.components.buttons.ListExpandToggleButton
 import com.sameerasw.essentials.ui.core.cards.FeatureCard
+import com.sameerasw.essentials.ui.components.TourAnchor
+import com.sameerasw.essentials.ui.state.AppTour
+import com.sameerasw.essentials.ui.state.TourStep
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.PermissionItem
 import com.sameerasw.essentials.ui.core.sheets.PermissionsBottomSheet
@@ -90,7 +97,10 @@ import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
 import com.sameerasw.essentials.utils.BiometricSecurityHelper
 import com.sameerasw.essentials.utils.PermissionUtils
 import com.sameerasw.essentials.viewmodels.MainViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SetupFeatures(
@@ -100,7 +110,10 @@ fun SetupFeatures(
     isSearchActive: Boolean = false,
     onHelpClick: () -> Unit = {},
     onNavigateToTab: ((com.sameerasw.essentials.domain.DIYTabs) -> Unit)? = null,
+    tabNameInToolbar: Boolean = false,
 ) {
+    val deviceUserName = rememberDeviceUserFirstName()
+    val userFirstName = viewModel.userDisplayName.value.trim().ifBlank { deviceUserName }
     val isAccessibilityEnabled by viewModel.isAccessibilityEnabled
     val isWriteSecureSettingsEnabled by viewModel.isWriteSecureSettingsEnabled
     val isWriteSettingsEnabled by viewModel.isWriteSettingsEnabled
@@ -117,6 +130,7 @@ fun SetupFeatures(
 
     viewModel.isScreenLockedSecurityEnabled.value
     val pinnedFeatureKeys by viewModel.pinnedFeatureKeys
+    val toolbarTabs by viewModel.toolbarTabs
     val context = LocalContext.current
 
     var showSheet by remember { mutableStateOf(false) }
@@ -367,9 +381,11 @@ fun SetupFeatures(
                                     description = R.string.perm_root_desc,
                                     dependentFeatures = listOf(R.string.feat_screen_locked_security_title),
                                     action = {
-                                        viewModel.isRootPermissionGranted.value =
-                                            com.sameerasw.essentials.utils.RootUtils
-                                                .isRootPermissionGranted()
+                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                            viewModel.isRootPermissionGranted.value =
+                                                com.sameerasw.essentials.utils.RootUtils
+                                                    .requestRootPermission()
+                                        }
                                     },
                                     isGranted = isRootPermissionGranted,
                                 ),
@@ -688,9 +704,11 @@ fun SetupFeatures(
                                     description = R.string.perm_root_desc,
                                     dependentFeatures = listOf(R.string.feat_screen_locked_security_title),
                                     action = {
-                                        viewModel.isRootPermissionGranted.value =
-                                            com.sameerasw.essentials.utils.RootUtils
-                                                .isRootPermissionGranted()
+                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                            viewModel.isRootPermissionGranted.value =
+                                                com.sameerasw.essentials.utils.RootUtils
+                                                    .requestRootPermission()
+                                        }
                                     },
                                     isGranted = isRootPermissionGranted,
                                 ),
@@ -952,11 +970,20 @@ fun SetupFeatures(
                 ),
         ) {
                 item {
-                    PullTitleHeader(
-                        title = stringResource(R.string.app_name),
-                        caption = appVersion,
-                        state = headerState,
-                    )
+                    Box {
+                        HeaderClockShape(progress = headerState.fraction)
+                        PullTitleHeader(
+                            title =
+                                if (tabNameInToolbar && userFirstName != null) {
+                                    stringResource(R.string.header_greeting_name, userFirstName)
+                                } else {
+                                    stringResource(R.string.app_name)
+                                },
+                            caption = appVersion,
+                            state = headerState,
+                            tab = DIYTabs.ESSENTIALS,
+                        )
+                    }
                 }
                 item {
                     // Favorites
@@ -1098,60 +1125,113 @@ fun SetupFeatures(
                                         .padding(bottom = 12.dp),
                             ) {
                                 sectionFeatures.forEach { feature ->
-                                    FeatureCard(
-                                        title = feature.title,
-                                        isSelected = feature.id in LocalSelectedFeatureIds.current,
-                                        isEnabled = feature.isEnabled(viewModel),
-                                        onToggle = { enabled ->
-                                            BiometricSecurityHelper.runWithAuth(
-                                                activity = context as FragmentActivity,
-                                                feature = feature,
-                                                isToggle = true,
-                                                action = {
-                                                    feature.onToggle(viewModel, context, enabled)
-                                                },
-                                            )
-                                        },
-                                        onClick = {
-                                            BiometricSecurityHelper.runWithAuth(
-                                                activity = context as FragmentActivity,
-                                                feature = feature,
-                                                action = {
-                                                    feature.onClick(context, viewModel)
-                                                },
-                                            )
-                                        },
-                                        iconRes = feature.iconRes,
-                                        modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
-                                        isToggleEnabled = feature.isToggleEnabled(viewModel, context),
-                                        showToggle = feature.showToggle,
-                                        hasMoreSettings = feature.hasMoreSettings,
-                                        onDisabledToggleClick = {
-                                            if (feature.id == "Screen locked security") {
-                                                feature.onClick(context, viewModel)
-                                            } else {
-                                                currentFeature = feature.title
-                                                showSheet = true
-                                            }
-                                        },
-                                        description = feature.description,
-                                        isBeta = feature.isBeta,
-                                        isLegacy = feature.isLegacy,
-                                        isUnsupported = !feature.isDeviceSupported(context),
-                                        isPinned = pinnedFeatureKeys.contains(feature.id),
-                                        onPinToggle = {
-                                            viewModel.togglePinFeature(feature.id)
-                                        },
-                                        onHelpClick =
-                                            if (feature.aboutDescription != null) {
-                                                {
-                                                    selectedHelpFeature = feature
-                                                    showHelpSheet = true
-                                                }
-                                            } else {
-                                                null
+                                    TourAnchor(TourStep.FEATURE_ITEM to (feature.id == "Display" && AppTour.homeTab == DIYTabs.ESSENTIALS)) {
+                                        FeatureCard(
+                                            whatsNewId = feature.id,
+                                            oneUiAppIcon = true,
+                                            title = feature.title,
+                                            isSelected = feature.id in LocalSelectedFeatureIds.current,
+                                            isEnabled = feature.isEnabled(viewModel),
+                                            onToggle = { enabled ->
+                                                BiometricSecurityHelper.runWithAuth(
+                                                    activity = context as FragmentActivity,
+                                                    feature = feature,
+                                                    isToggle = true,
+                                                    action = {
+                                                        feature.onToggle(viewModel, context, enabled)
+                                                    },
+                                                )
                                             },
-                                        hasBadge = if (feature.id == "Watch") isWearUpdateRequired else false,
+                                            onClick = {
+                                                BiometricSecurityHelper.runWithAuth(
+                                                    activity = context as FragmentActivity,
+                                                    feature = feature,
+                                                    action = {
+                                                        feature.onClick(context, viewModel)
+                                                    },
+                                                )
+                                            },
+                                            iconRes = feature.iconRes,
+                                            modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
+                                            isToggleEnabled = feature.isToggleEnabled(viewModel, context),
+                                            showToggle = feature.showToggle,
+                                            hasMoreSettings = feature.hasMoreSettings,
+                                            onDisabledToggleClick = {
+                                                if (feature.id == "Screen locked security") {
+                                                    feature.onClick(context, viewModel)
+                                                } else {
+                                                    currentFeature = feature.title
+                                                    showSheet = true
+                                                }
+                                            },
+                                            description = feature.description,
+                                            isBeta = feature.isBeta,
+                                            isLegacy = feature.isLegacy,
+                                            isUnsupported = !feature.isDeviceSupported(context),
+                                            isPinned = pinnedFeatureKeys.contains(feature.id),
+                                            onPinToggle = {
+                                                viewModel.togglePinFeature(feature.id)
+                                            },
+                                            onCopyLink = { Destinations.copyLink(context, feature.id) },
+                                            onHelpClick =
+                                                if (feature.aboutDescription != null) {
+                                                    {
+                                                        selectedHelpFeature = feature
+                                                        showHelpSheet = true
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                            hasBadge = if (feature.id == "Watch") isWearUpdateRequired else false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val hiddenTabs = DIYTabs.MOVABLE.filter { it !in toolbarTabs }
+                    if (hiddenTabs.isNotEmpty()) {
+                        item {
+                            RoundedCardContainer(
+                                modifier =
+                                    Modifier
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 12.dp),
+                            ) {
+                                val freezePickedApps by viewModel.freezePickedApps
+                                val frozenCount by produceState(0, freezePickedApps, DIYTabs.FREEZE in hiddenTabs) {
+                                    if (DIYTabs.FREEZE !in hiddenTabs) return@produceState
+                                    value =
+                                        withContext(Dispatchers.IO) {
+                                            freezePickedApps.count { FreezeManager.isAppFrozen(context, it.packageName) }
+                                        }
+                                }
+                                val activeModeIds by ModesController.activeModeIds.collectAsState()
+                                val activeModeCount = activeModeIds.size
+                                hiddenTabs.forEach { tab ->
+                                    FeatureCard(
+                                        whatsNewId = WhatsNewRegistry.tabId(tab),
+                                        oneUiAppIcon = true,
+                                        title = tab.displayTitle,
+                                        description =
+                                            when (tab) {
+                                                DIYTabs.YOUR_ANDROID -> stringResource(R.string.toolbar_tab_your_android_desc)
+                                                DIYTabs.DIY -> stringResource(R.string.automation_channel_name)
+                                                DIYTabs.MODES -> stringResource(R.string.modes_active_count, activeModeCount)
+                                                DIYTabs.FREEZE ->
+                                                    if (freezePickedApps.isEmpty()) {
+                                                        stringResource(R.string.toolbar_tab_freeze_no_apps)
+                                                    } else {
+                                                        stringResource(R.string.freeze_header_caption, frozenCount, freezePickedApps.size)
+                                                    }
+                                                else -> null
+                                            },
+                                        isEnabled = true,
+                                        onToggle = {},
+                                        showToggle = false,
+                                        onClick = { onNavigateToTab?.invoke(tab) },
+                                        iconRes = tab.iconRes,
                                     )
                                 }
                             }
@@ -1227,7 +1307,7 @@ private fun RecentSearchesSection(
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                painter = painterResource(R.drawable.rounded_search_24),
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -1265,7 +1345,7 @@ private fun RecentSearchesSection(
             remember(recentSearches, allFeatures) {
                 recentSearches.filter { item ->
                     item.title.isNotBlank() &&
-                        allFeatures.any { it.id == item.featureKey }
+                        (item.featureKey == AppSettingsRegistry.FEATURE_KEY || allFeatures.any { it.id == item.featureKey })
                 }
             }
 
@@ -1281,58 +1361,14 @@ private fun RecentSearchesSection(
         ) {
             validSearches.forEach { result ->
                 FeatureCard(
+                    oneUiAppIcon = true,
                     title = result.title,
                     isSelected = result.featureKey in LocalSelectedFeatureIds.current,
                     isEnabled = true,
                     onToggle = {},
                     onClick = {
                         viewModel.addRecentSearch(result)
-                        val feature = allFeatures.find { it.id == result.featureKey }
-                        if (feature != null) {
-                            val targetFeatureKey =
-                                if (feature.searchTargetFeatureId != null) {
-                                    feature.searchTargetFeatureId
-                                } else if (!feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                    feature.parentFeatureId
-                                } else {
-                                    feature.id
-                                }
-                            val highlightKey =
-                                if (!feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                    feature.id
-                                } else {
-                                    result.targetSettingHighlightKey
-                                }
-                            BiometricSecurityHelper.runWithAuth(
-                                activity = context as FragmentActivity,
-                                feature = feature,
-                                action = {
-                                    val intent =
-                                        if (targetFeatureKey == "LiveWallpaper" || targetFeatureKey == "Daily Wallpaper") {
-                                            Intent(
-                                                context,
-                                                com.sameerasw.essentials.ui.activities.WallpaperActivity::class.java,
-                                            ).apply {
-                                                putExtra(
-                                                    "tab",
-                                                    if (targetFeatureKey == "LiveWallpaper") "live" else "daily",
-                                                )
-                                            }
-                                        } else {
-                                            Intent(
-                                                context,
-                                                FeatureSettingsActivity::class.java,
-                                            ).apply {
-                                                putExtra("feature", targetFeatureKey)
-                                                highlightKey?.let {
-                                                    putExtra("highlight_setting", it)
-                                                }
-                                            }
-                                        }
-                                    context.startActivity(intent)
-                                },
-                            )
-                        }
+                        Destinations.openFeature(context, result.featureKey, result.targetSettingHighlightKey)
                     },
                     iconRes = result.icon ?: R.drawable.rounded_settings_24,
                     showToggle = false,
@@ -1342,9 +1378,13 @@ private fun RecentSearchesSection(
                     isLegacy = result.isLegacy,
                     isUnsupported = result.isUnsupported,
                     isPinned = pinnedFeatureKeys.contains(result.featureKey),
-                    onPinToggle = {
-                        viewModel.togglePinFeature(result.featureKey)
-                    },
+                    onPinToggle =
+                        if (result.featureKey == AppSettingsRegistry.FEATURE_KEY) {
+                            null
+                        } else {
+                            { viewModel.togglePinFeature(result.featureKey) }
+                        },
+                    onCopyLink = { Destinations.copyLink(context, result.featureKey, result.targetSettingHighlightKey) },
                 )
             }
         }
@@ -1429,99 +1469,14 @@ private fun SearchResultsSection(
                 ) {
                     for (result in visibleResults) {
                         FeatureCard(
+                            oneUiAppIcon = true,
                             title = result.title,
                             isSelected = result.featureKey in LocalSelectedFeatureIds.current,
                             isEnabled = true,
                             onToggle = {},
                             onClick = {
                                 viewModel.addRecentSearch(result)
-                                val feature = allFeatures.find { it.id == result.featureKey }
-                                if (feature != null) {
-                                    val targetFeatureKey =
-                                        if (feature.searchTargetFeatureId != null) {
-                                            feature.searchTargetFeatureId
-                                        } else if (!feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                            feature.parentFeatureId
-                                        } else {
-                                            feature.id
-                                        }
-                                    val highlightKey =
-                                        if (!feature.hasMoreSettings && feature.parentFeatureId != null) {
-                                            feature.id
-                                        } else {
-                                            result.targetSettingHighlightKey
-                                        }
-                                    BiometricSecurityHelper.runWithAuth(
-                                        activity = context as FragmentActivity,
-                                        feature = feature,
-                                        action = {
-                                            val intent =
-                                                if (targetFeatureKey == "Pixel Searchbar") {
-                                                    Intent(
-                                                        context,
-                                                        PixelSearchbarSettingsActivity::class.java,
-                                                    )
-                                                } else if (targetFeatureKey == "LiveWallpaper" || targetFeatureKey == "Daily Wallpaper") {
-                                                    Intent(
-                                                        context,
-                                                        WallpaperActivity::class.java,
-                                                    ).apply {
-                                                        putExtra(
-                                                            "tab",
-                                                            if (targetFeatureKey == "LiveWallpaper") "live" else "daily",
-                                                        )
-                                                    }
-                                                } else if (targetFeatureKey == "App updates") {
-                                                    Intent(
-                                                        context,
-                                                        YourAndroidActivity::class.java,
-                                                    )
-                                                } else {
-                                                    Intent(
-                                                        context,
-                                                        FeatureSettingsActivity::class.java,
-                                                    ).apply {
-                                                        putExtra("feature", targetFeatureKey)
-                                                        highlightKey?.let {
-                                                            putExtra("highlight_setting", it)
-                                                        }
-                                                    }
-                                                }
-                                            context.startActivity(intent)
-                                        },
-                                    )
-                                } else {
-                                    val intent =
-                                        if (result.featureKey == "Pixel Searchbar") {
-                                            Intent(
-                                                context,
-                                                PixelSearchbarSettingsActivity::class.java,
-                                            )
-                                        } else if (result.featureKey == "LiveWallpaper" || result.featureKey == "Daily Wallpaper") {
-                                            Intent(
-                                                context,
-                                                WallpaperActivity::class.java,
-                                            ).apply {
-                                                putExtra(
-                                                    "tab",
-                                                    if (result.featureKey == "LiveWallpaper") "live" else "daily",
-                                                )
-                                            }
-                                        } else if (result.featureKey == "App updates") {
-                                            Intent(
-                                                context,
-                                                YourAndroidActivity::class.java,
-                                            )
-                                        } else {
-                                            Intent(context, FeatureSettingsActivity::class.java).apply {
-                                                putExtra("feature", result.featureKey)
-                                                result.targetSettingHighlightKey?.let {
-                                                    putExtra("highlight_setting", it)
-                                                }
-                                            }
-                                        }
-                                    context.startActivity(intent)
-                                }
+                                Destinations.openFeature(context, result.featureKey, result.targetSettingHighlightKey)
                             },
                             iconRes = result.icon ?: R.drawable.rounded_settings_24,
                             modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
@@ -1539,9 +1494,13 @@ private fun SearchResultsSection(
                                     result.description
                                 },
                             isPinned = pinnedFeatureKeys.contains(result.featureKey),
-                            onPinToggle = {
-                                viewModel.togglePinFeature(result.featureKey)
-                            },
+                            onPinToggle =
+                                if (result.featureKey == AppSettingsRegistry.FEATURE_KEY) {
+                                    null
+                                } else {
+                                    { viewModel.togglePinFeature(result.featureKey) }
+                                },
+                            onCopyLink = { Destinations.copyLink(context, result.featureKey, result.targetSettingHighlightKey) },
                         )
                     }
                 }

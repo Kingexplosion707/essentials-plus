@@ -9,6 +9,8 @@
 
 package com.sameerasw.essentials.services
 
+import androidx.core.content.ContextCompat
+import androidx.core.app.ServiceCompat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,18 +23,25 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.services.handlers.AppFlowHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AppDetectionService : Service() {
     private lateinit var appFlowHandler: AppFlowHandler
-    private val handler = Handler(Looper.getMainLooper())
-    private var isPolling = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var pollJob: Job? = null
     private var lastPackageName: String? = null
 
     companion object {
@@ -97,11 +106,7 @@ class AppDetectionService : Service() {
                 addAction("CONSCIOUS_GATE_CLOSED")
                 addAction(Intent.ACTION_SCREEN_OFF)
             }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(authReceiver, filter, RECEIVER_EXPORTED)
-        } else {
-            registerReceiver(authReceiver, filter)
-        }
+        ContextCompat.registerReceiver(this, authReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(
@@ -110,7 +115,8 @@ class AppDetectionService : Service() {
         startId: Int,
     ): Int {
         try {
-            startForeground(
+            ServiceCompat.startForeground(
+                this,
                 NOTIFICATION_ID,
                 createNotification(),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
@@ -121,31 +127,23 @@ class AppDetectionService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!isPolling) {
-            isPolling = true
-            startPolling()
-        }
+        if (pollJob == null) startPolling()
 
         return START_STICKY
     }
 
     private fun startPolling() {
-        handler.postDelayed(
-            object : Runnable {
-                override fun run() {
-                    if (!isPolling) return
-
-                    val currentPackage = getForegroundPackage()
+        pollJob =
+            scope.launch {
+                while (isActive) {
+                    delay(POLL_INTERVAL)
+                    val currentPackage = withContext(Dispatchers.IO) { getForegroundPackage() }
                     if (currentPackage != null && currentPackage != lastPackageName) {
                         lastPackageName = currentPackage
                         appFlowHandler.onPackageChanged(currentPackage, isFromUsageStats = true)
                     }
-
-                    handler.postDelayed(this, POLL_INTERVAL)
                 }
-            },
-            POLL_INTERVAL,
-        )
+            }
     }
 
     private fun getForegroundPackage(): String? {
@@ -179,8 +177,7 @@ class AppDetectionService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        isPolling = false
-        handler.removeCallbacksAndMessages(null)
+        scope.cancel()
         try {
             unregisterReceiver(authReceiver)
         } catch (_: Exception) {

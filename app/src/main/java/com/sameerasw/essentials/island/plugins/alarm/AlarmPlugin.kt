@@ -130,6 +130,7 @@ class AlarmPlugin : BaseIslandPlugin() {
         publish(
             IslandItem(
                 key = ITEM_KEY,
+                chipLabel = compactText,
                 priority = IslandPriority.ALARM,
                 placement = CompactPlacement.Dynamic,
                 compact = buildList {
@@ -160,7 +161,6 @@ class AlarmPlugin : BaseIslandPlugin() {
             Column(Modifier.fillMaxWidth().padding(spec.expandedOutset)) {
                 Spacer(Modifier.height(spec.expandedTopPadding))
                 scope.CameraRow(
-                    horizontalPadding = spec.contentGap + spec.expandedCorner * 0.35f,
                     title = title,
                     start = {
                         IslandIcon(R.drawable.rounded_alarm_24, size = 20.dp, tint = islandAccent())

@@ -10,7 +10,6 @@
 package com.sameerasw.essentials.ui.components.dialogs
 
 import android.content.Intent
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -44,7 +43,8 @@ import androidx.core.net.toUri
 import com.sameerasw.essentials.R
 import com.sameerasw.essentials.data.repository.ProjectDetailsRepository
 import com.sameerasw.essentials.domain.model.github.ProjectDetails
-import com.sameerasw.essentials.ui.theme.GoogleSansFlexRounded
+import com.sameerasw.essentials.ui.modifiers.appMarquee
+import com.sameerasw.essentials.ui.theme.AppFontFamily
 import com.sameerasw.essentials.utils.HapticUtil
 
 @Composable
@@ -100,12 +100,12 @@ fun RepoDetailsRow(
                     text = repoName,
                     style =
                         MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GoogleSansFlexRounded,
+                            fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
                         ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    modifier = Modifier.basicMarquee(),
+                    modifier = Modifier.appMarquee(),
                 )
             }
 
@@ -136,7 +136,7 @@ fun RepoDetailsRow(
                                 text = if (stars >= 1000) String.format("%.1fk", stars / 1000f) else "$stars",
                                 style =
                                     MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = GoogleSansFlexRounded,
+                                        fontFamily = AppFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 11.sp,
                                     ),
@@ -167,7 +167,7 @@ fun RepoDetailsRow(
                                 text = if (downloads >= 1000) "${downloads / 1000}k" else "$downloads",
                                 style =
                                     MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = GoogleSansFlexRounded,
+                                        fontFamily = AppFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 11.sp,
                                     ),

@@ -36,6 +36,7 @@ import android.view.animation.OvershootInterpolator
 import androidx.core.content.ContextCompat
 import androidx.palette.graphics.Palette
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.ui.state.MarqueeSpeed
 
 class StatusGlanceView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -268,15 +269,18 @@ class StatusGlanceView(context: Context) : View(context) {
         set(value) {
             if (field != value) {
                 field = value
-                resolveColors()
-                if (useAlbumArtColors && activeSlot == GlanceSlot.MEDIA && rawArtworkPaletteColor != null) {
-                    paletteMediaColor = getThemeAdjustedColor(rawArtworkPaletteColor!!)
-                    animateColorChange(paletteMediaColor!!)
-                } else {
-                    animateColorChange(defaultMaterialYouColor)
-                }
+                refreshColors()
             }
         }
+
+    fun refreshColors() {
+        val previousColor = currentPillColor
+        resolveColors()
+        currentPillColor = previousColor
+        rawArtworkPaletteColor?.let { paletteMediaColor = getThemeAdjustedColor(it) }
+        val mediaColor = paletteMediaColor?.takeIf { useAlbumArtColors && activeSlot == GlanceSlot.MEDIA }
+        animateColorChange(mediaColor ?: defaultMaterialYouColor)
+    }
 
     // State data
     var isFlashlightOn: Boolean = false
@@ -348,9 +352,39 @@ class StatusGlanceView(context: Context) : View(context) {
 
     var currentTimeString: String = ""
         set(value) {
+            val old = field
             field = value
+            if (old != value && old.length == value.length && old.isNotEmpty() &&
+                activeSlot == GlanceSlot.DEFAULT && !isTransitioning && showTime
+            ) {
+                startClockRoll(old)
+            }
             reevaluateSlot()
         }
+
+    private var rollFromClock: String = ""
+    private var clockRollProgress: Float = 1f
+    private var clockRollAnimator: ValueAnimator? = null
+
+    private fun startClockRoll(from: String) {
+        rollFromClock = from
+        clockRollAnimator?.cancel()
+        clockRollAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 380L
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener {
+                clockRollProgress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    clockRollProgress = 1f
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
 
     // Active Slot
     var activeSlot: GlanceSlot = GlanceSlot.NONE
@@ -399,6 +433,7 @@ class StatusGlanceView(context: Context) : View(context) {
     private var marqueeAnimator: ValueAnimator? = null
     private var isMarqueeNeeded: Boolean = false
     private var lastMarqueeText: String = ""
+    private var lastMarqueeSpeed = 1f
     private var lastMaxTextWidth: Float = 0f
 
     // Gesture animations
@@ -415,6 +450,7 @@ class StatusGlanceView(context: Context) : View(context) {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 13f * density
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        fontFeatureSettings = "tnum"
     }
 
     private val batteryTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -715,19 +751,21 @@ class StatusGlanceView(context: Context) : View(context) {
 
         val textWidth = textPaint.measureText(text)
         val needed = textWidth > maxTextWidth && maxTextWidth > 0f
+        val speed = MarqueeSpeed.multiplier
 
         if (needed) {
-            if (!isMarqueeNeeded || text != lastMarqueeText || kotlin.math.abs(maxTextWidth - lastMaxTextWidth) > 1f) {
+            if (!isMarqueeNeeded || text != lastMarqueeText || kotlin.math.abs(maxTextWidth - lastMaxTextWidth) > 1f || speed != lastMarqueeSpeed) {
                 isMarqueeNeeded = true
                 lastMarqueeText = text
                 lastMaxTextWidth = maxTextWidth
+                lastMarqueeSpeed = speed
                 marqueeAnimator?.cancel()
                 marqueeOffset = 0f
 
                 val marqueeGap = 28f * density
                 val totalDistance = textWidth + marqueeGap
-                val speedDpPerSec = 30f
-                val durationMs = ((totalDistance / density) / speedDpPerSec * 1000L).toLong().coerceAtLeast(2000L)
+                val speedDpPerSec = 30f * speed
+                val durationMs = ((totalDistance / density) / speedDpPerSec * 1000L).toLong().coerceAtLeast((2000L / speed).toLong())
 
                 marqueeAnimator = ValueAnimator.ofFloat(0f, totalDistance).apply {
                     duration = durationMs
@@ -1019,7 +1057,29 @@ class StatusGlanceView(context: Context) : View(context) {
             textPaint.getTextBounds(clockText, 0, clockText.length, textBounds)
             val clockY = glanceCenterY - textBounds.exactCenterY() + offsetY
             if (combinedTextAlpha > 0) {
-                canvas.drawText(clockText, cursorX, clockY, textPaint)
+                val rolling = clockRollProgress < 1f && !isTransitioning &&
+                    clockText == currentTimeString && rollFromClock.length == clockText.length
+                if (!rolling) {
+                    canvas.drawText(clockText, cursorX, clockY, textPaint)
+                } else {
+                    val travel = textPaint.textSize * 0.9f
+                    val p = clockRollProgress
+                    var x = cursorX
+                    for (i in clockText.indices) {
+                        val newCh = clockText[i].toString()
+                        val oldCh = rollFromClock[i].toString()
+                        if (newCh == oldCh) {
+                            canvas.drawText(newCh, x, clockY, textPaint)
+                        } else {
+                            textPaint.alpha = (combinedTextAlpha * (1f - p)).toInt()
+                            canvas.drawText(oldCh, x, clockY - p * travel, textPaint)
+                            textPaint.alpha = (combinedTextAlpha * p).toInt()
+                            canvas.drawText(newCh, x, clockY + (1f - p) * travel, textPaint)
+                            textPaint.alpha = combinedTextAlpha
+                        }
+                        x += textPaint.measureText(newCh)
+                    }
+                }
             }
             cursorX += textPaint.measureText(clockText) + (4f * density)
         }

@@ -23,8 +23,10 @@ import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.sameerasw.essentials.island.model.IslandShade
 import com.sameerasw.essentials.island.model.IslandStage
 import com.sameerasw.essentials.island.state.CameraGeometry
+import com.sameerasw.essentials.island.ui.IslandMotion
 import kotlin.math.roundToInt
 
 class IslandWindowHost(
@@ -54,6 +56,10 @@ class IslandWindowHost(
     var onOutsideTouch: (() -> Unit)? = null
 
     private val density get() = context.resources.displayMetrics.density
+    private val settleTouchWindow = Runnable { layoutTouchWindow() }
+    private val shrinkWindow = Runnable { shrinkToRest() }
+    private var windowRestRect: Rect? = null
+    private var touching = false
     private val touchPad get() = (8 * density).roundToInt()
 
     fun attach(geometry: CameraGeometry, content: @Composable () -> Unit): Boolean {
@@ -64,6 +70,7 @@ class IslandWindowHost(
         }
         val compose = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            com.sameerasw.essentials.utils.ForceInvertUtils.optOut(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
             }
@@ -79,19 +86,24 @@ class IslandWindowHost(
         }
         composeView = compose
         drawRect = rect
+        scheduleShrink()
         return true
     }
 
     fun updateGeometry(geometry: CameraGeometry) {
+        val resized = this.geometry?.let { it.screenWidth != geometry.screenWidth || it.screenHeight != geometry.screenHeight } ?: true
         this.geometry = geometry
         layoutDrawWindow()
         layoutTouchWindow()
+        if (resized) growWindow()
     }
 
     fun setTextInput(active: Boolean) {
         if (textInput == active) return
         textInput = active
         if (composeView == null) return
+        windowRestRect = null
+        composeView?.removeCallbacks(shrinkWindow)
         val rect = currentRect() ?: return
         drawRect = rect
         SharedOverlayWindow.setRect(SharedOverlayWindow.Layer.Island, rect)
@@ -103,9 +115,47 @@ class IslandWindowHost(
             )
         } else {
             SharedOverlayWindow.setWindowRect(null, focusable = false)
+            scheduleShrink()
         }
         layoutTouchWindow()
     }
+
+    // The pill only needs the top of the screen, and a full screen window holds several full screen buffers
+    private fun growWindow() {
+        if (composeView == null || textInput) return
+        if (windowRestRect != null) {
+            windowRestRect = null
+            SharedOverlayWindow.setWindowRect(null, focusable = false)
+        }
+        scheduleShrink()
+    }
+
+    private fun scheduleShrink() {
+        val host = composeView ?: return
+        host.removeCallbacks(shrinkWindow)
+        if (canRest()) host.postDelayed(shrinkWindow, IslandMotion.wall(WINDOW_REST_MS).coerceAtLeast(WINDOW_REST_MS))
+    }
+
+    // Duo shares the window and draws outside the top of the screen
+    private fun canRest() = !SharedOverlayWindow.isAttached(SharedOverlayWindow.Layer.Duo) && !textInput && !touching && !IslandShade.isOpen && stage != IslandStage.Expanded
+
+    private fun restHeight(): Int {
+        val content = (targetBounds?.bottom ?: 0) + REST_MARGIN_DP * density
+        return maxOf(REST_MIN_DP * density, content).roundToInt()
+    }
+
+    private fun shrinkToRest() {
+        val geo = geometry ?: return
+        if (composeView == null || !canRest()) return
+        val height = restHeight()
+        if (height >= geo.screenHeight) return
+        val rect = Rect(0, 0, geo.screenWidth, height)
+        if (rect == windowRestRect) return
+        windowRestRect = rect
+        SharedOverlayWindow.setWindowRect(rect, focusable = false)
+    }
+
+    fun onShadeOpenChanged() = growWindow()
 
     fun setInteractionsDisabled(disabled: Boolean) {
         if (interactionsDisabled == disabled) return
@@ -121,21 +171,31 @@ class IslandWindowHost(
 
     fun onStageChanged(stage: IslandStage) {
         this.stage = stage
+        if (stage == IslandStage.Expanded) growWindow() else scheduleShrink()
         layoutTouchWindow()
     }
 
     fun onTargetBoundsChanged(bounds: IntRect) {
+        if (targetBounds == bounds) return
         targetBounds = bounds
-        layoutTouchWindow()
+        val rest = windowRestRect
+        if (rest != null && bounds.bottom + REST_MARGIN_DP * density > rest.height()) growWindow() else scheduleShrink()
+        val host = composeView
+        host?.removeCallbacks(settleTouchWindow)
+        if (host == null || !touchAdded) layoutTouchWindow() else host.postDelayed(settleTouchWindow, TOUCH_SETTLE_MS)
     }
 
     fun detach() {
-        if (textInput) SharedOverlayWindow.setWindowRect(null, focusable = false)
+        composeView?.removeCallbacks(settleTouchWindow)
+        composeView?.removeCallbacks(shrinkWindow)
+        if (textInput || windowRestRect != null) SharedOverlayWindow.setWindowRect(null, focusable = false)
         textInput = false
+        windowRestRect = null
+        touching = false
         removeTouchWindow()
         removeGestureWindow()
         alwaysGestures = false
-        SharedOverlayWindow.detach(SharedOverlayWindow.Layer.Island)
+        SharedOverlayWindow.detach(SharedOverlayWindow.Layer.Island, composeView)
         composeView = null
         drawRect = null
         targetBounds = null
@@ -190,10 +250,13 @@ class IslandWindowHost(
         }
         val lp = gestureParams ?: baseParams(touchable = true).also { gestureParams = it }
         val width = maxOf(geo.cameraSlotWidth + 48 * density, 96 * density).roundToInt()
-        lp.width = width
-        lp.height = (geo.compactHeight + 8 * density).roundToInt()
-        lp.x = (geo.centerX - width / 2f).roundToInt()
-        lp.y = geo.surfaceTop.roundToInt()
+        val moved = lp.moveTo(
+            x = (geo.centerX - width / 2f).roundToInt(),
+            y = geo.surfaceTop.roundToInt(),
+            width = width,
+            height = (geo.compactHeight + 8 * density).roundToInt(),
+        )
+        if (!moved && gestureAdded && gestureView?.isAttachedToWindow == true) return
         val view = gestureView ?: View(context).also { v ->
             v.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
@@ -203,6 +266,7 @@ class IslandWindowHost(
                         v.post { layoutGestureWindow() }
                     }
                 }
+                trackTouch(event)
                 hiddenTouch?.invoke(event) ?: false
             }
             gestureView = v
@@ -229,10 +293,13 @@ class IslandWindowHost(
             return
         }
         val lp = touchParams ?: baseParams(touchable = true).also { touchParams = it }
-        lp.x = draw.left + bounds.left - touchPad
-        lp.y = draw.top + bounds.top - touchPad
-        lp.width = bounds.width + touchPad * 2
-        lp.height = bounds.height + touchPad * 2
+        val moved = lp.moveTo(
+            x = draw.left + bounds.left - touchPad,
+            y = draw.top + bounds.top - touchPad,
+            width = bounds.width + touchPad * 2,
+            height = bounds.height + touchPad * 2,
+        )
+        if (!moved && touchAdded && touchView?.isAttachedToWindow == true) return
         val view = touchView ?: View(context).also { v ->
             v.setOnTouchListener { _, event -> forward(event) }
             touchView = v
@@ -248,10 +315,33 @@ class IslandWindowHost(
         val target = composeView ?: return false
         val draw = drawRect ?: return false
         val touch = touchParams ?: return false
+        trackTouch(event)
         val copy = MotionEvent.obtain(event)
         copy.offsetLocation((touch.x - draw.left).toFloat(), (touch.y - draw.top).toFloat())
         target.dispatchTouchEvent(copy)
         copy.recycle()
+        return true
+    }
+
+    private fun trackTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touching = true
+                growWindow()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                scheduleShrink()
+            }
+        }
+    }
+
+    private fun WindowManager.LayoutParams.moveTo(x: Int, y: Int, width: Int, height: Int): Boolean {
+        if (this.x == x && this.y == y && this.width == width && this.height == height) return false
+        this.x = x
+        this.y = y
+        this.width = width
+        this.height = height
         return true
     }
 
@@ -287,9 +377,17 @@ class IslandWindowHost(
         } catch (_: Exception) {
         }
         touchAdded = false
+        touching = false
+        scheduleShrink()
     }
 
     private companion object {
         const val TAG = "IslandWindowHost"
+        const val TOUCH_SETTLE_MS = 80L
+
+        // Longer than a collapse, which the smaller window would clip
+        const val WINDOW_REST_MS = 2_500L
+        const val REST_MIN_DP = 200
+        const val REST_MARGIN_DP = 96
     }
 }

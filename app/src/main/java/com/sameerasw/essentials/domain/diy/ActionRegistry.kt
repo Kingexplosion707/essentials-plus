@@ -29,15 +29,22 @@ object ActionRegistry {
     fun getCategories(
         sdkInt: Int = Build.VERSION.SDK_INT,
         screenOnOnly: Boolean? = null,
+        includeNotificationTriggerActions: Boolean = false,
     ): List<ActionCategory> {
         val connectivityActions =
             listOf(
                 Action.TurnOnWifi,
                 Action.TurnOffWifi,
                 Action.ToggleWifi,
+                Action.TurnOnBluetooth,
+                Action.TurnOffBluetooth,
+                Action.ToggleBluetooth,
                 Action.TurnOnCellularData,
                 Action.TurnOffCellularData,
                 Action.ToggleCellularData,
+                Action.TurnOnLocation,
+                Action.TurnOffLocation,
+                Action.ToggleLocation,
                 Action.TurnOnHotspot,
                 Action.TurnOffHotspot,
                 Action.ToggleHotspot,
@@ -45,6 +52,12 @@ object ActionRegistry {
 
         val displayActions =
             buildList {
+                add(Action.TurnOnDarkTheme)
+                add(Action.TurnOffDarkTheme)
+                add(Action.ToggleDarkTheme)
+                add(Action.TurnOnShowTaps)
+                add(Action.TurnOffShowTaps)
+                add(Action.ToggleShowTaps)
                 add(Action.TurnOnAutoBrightness)
                 add(Action.TurnOffAutoBrightness)
                 add(Action.ToggleAutoBrightness)
@@ -59,12 +72,14 @@ object ActionRegistry {
             listOf(
                 Action.OpenApp(),
                 Action.OpenActivity(),
+                Action.ExternalApp(),
                 Action.AIAssistant,
                 Action.FreezeApps(),
                 Action.UnfreezeApps(),
                 Action.FreezeTag(),
                 Action.PinApp,
                 Action.SplitScreen,
+                Action.ClearRecents,
                 Action.Keyboard(),
                 Action.OpenCamera,
                 Action.OpenVideoCamera,
@@ -83,6 +98,9 @@ object ActionRegistry {
                 add(Action.CustomSettings())
                 add(Action.Wait())
                 add(Action.SendNotification())
+                if (includeNotificationTriggerActions) {
+                    add(Action.DismissTriggerNotification)
+                }
                 add(Action.CircleToSearch())
                 add(Action.TurnOffBackGesture)
                 add(Action.TurnOnBackGesture)

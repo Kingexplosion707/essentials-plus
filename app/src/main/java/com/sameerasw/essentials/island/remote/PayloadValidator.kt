@@ -1,9 +1,12 @@
 package com.sameerasw.essentials.island.remote
 
 import android.graphics.Bitmap
+import com.sameerasw.island.sdk.IslandCardShape
 import com.sameerasw.island.sdk.BriefCardPayload
 import com.sameerasw.island.sdk.DecodedPayload
 import com.sameerasw.island.sdk.IslandAction
+import com.sameerasw.island.sdk.IslandAnchor
+import com.sameerasw.island.sdk.IslandAttachmentPayload
 import com.sameerasw.island.sdk.IslandCellPayload
 import com.sameerasw.island.sdk.IslandExpandedPayload
 import com.sameerasw.island.sdk.IslandInteractionsPayload
@@ -14,6 +17,8 @@ import com.sameerasw.island.sdk.IslandPayload
 object PayloadValidator {
     private const val MAX_ITEMS = 6
     private const val MAX_CARDS = 4
+    private const val MAX_OPTIONS = 12
+    private const val MAX_OPTION_TITLE = 48
     private const val MAX_ASSETS = 48
     private const val MAX_ICON_PX = 256
     private const val MAX_ASSET_BYTES = 4 * 1024 * 1024
@@ -22,6 +27,11 @@ object PayloadValidator {
     private const val MAX_LINE_TEXT = 120
     private const val MIN_HEIGHT_DP = 80
     private const val MAX_HEIGHT_DP = 640
+    private const val MIN_ATTACHMENT_DP = 40
+    private const val MAX_ATTACHMENT_DP = 240
+    private val ANCHORS = setOf(IslandAnchor.MEDIA)
+    private const val MIN_BEAT_MS = 250f
+    private const val MAX_BEAT_MS = 2000f
 
     fun sanitize(decoded: DecodedPayload): DecodedPayload {
         val items = decoded.payload.items
@@ -34,7 +44,19 @@ object PayloadValidator {
             .distinctBy { it.key.take(MAX_KEY) }
             .take(MAX_CARDS)
             .map(::card)
-        return DecodedPayload(IslandPayload(decoded.payload.schema, items, cards), assets(decoded.assets))
+        val options = decoded.payload.options
+            .filter { it.key.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.key.take(MAX_KEY) }
+            .take(MAX_OPTIONS)
+            .map { it.copy(key = it.key.take(MAX_KEY), title = it.title.take(MAX_OPTION_TITLE)) }
+        val attachments = decoded.payload.attachments
+            .filter { it.key.isNotBlank() && it.anchor in ANCHORS }
+            .distinctBy { it.anchor }
+            .map(::attachment)
+        return DecodedPayload(
+            IslandPayload(decoded.payload.schema, items, cards, options = options, attachments = attachments),
+            assets(decoded.assets),
+        )
     }
 
     private fun assets(source: Map<String, Bitmap>): Map<String, Bitmap> {
@@ -82,6 +104,7 @@ object PayloadValidator {
 
     private fun card(card: BriefCardPayload) = card.copy(
         key = card.key.take(MAX_KEY),
+        onTap = card.onTap?.let(::action),
         title = card.title.take(MAX_CELL_TEXT),
         subtitle = card.subtitle?.take(MAX_LINE_TEXT),
         iconId = card.iconId?.take(MAX_KEY),
@@ -90,6 +113,15 @@ object PayloadValidator {
         trailingText = card.trailingText?.take(16),
         trailingTone = tone(card.trailingTone),
         pageHeightDp = card.pageHeightDp?.coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP),
+        shape = if (card.shape == IslandCardShape.SQUARE) IslandCardShape.SQUARE else IslandCardShape.WIDE,
+    )
+
+    private fun attachment(attachment: IslandAttachmentPayload) = attachment.copy(
+        key = attachment.key.take(MAX_KEY),
+        heightDp = attachment.heightDp.coerceIn(MIN_ATTACHMENT_DP, MAX_ATTACHMENT_DP),
+        matchTitle = attachment.matchTitle?.take(MAX_LINE_TEXT),
+        beatMs = attachment.beatMs?.takeIf { it.isFinite() && it in MIN_BEAT_MS..MAX_BEAT_MS },
+        beatOffsetMs = attachment.beatOffsetMs?.takeIf { it.isFinite() },
     )
 
     private fun action(action: IslandAction) = action.copy(target = action.target?.take(MAX_KEY))

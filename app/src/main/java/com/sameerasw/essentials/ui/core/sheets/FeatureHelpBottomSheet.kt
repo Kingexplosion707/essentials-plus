@@ -14,7 +14,8 @@ import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
@@ -29,6 +30,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.TextButton
 import com.sameerasw.essentials.data.repository.SettingsRepository
+import com.sameerasw.essentials.domain.configshare.ConfigShareRegistry
 import com.sameerasw.essentials.domain.registry.FeatureResetRegistry
 import com.sameerasw.essentials.ui.features.consciousgate.HoldToContinueButton
 import androidx.compose.foundation.background
@@ -48,7 +50,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,10 +81,12 @@ import com.sameerasw.essentials.translation.TranslatableText
 import com.sameerasw.essentials.ui.core.cards.FeatureTagIcon
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.media.FeatureHelpMediaViewer
+import com.sameerasw.essentials.ui.navigation.Destinations
 import com.sameerasw.essentials.utils.ColorUtil
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionUIHelper
 import com.sameerasw.essentials.viewmodels.MainViewModel
+import com.sameerasw.essentials.viewmodels.StatusBarIconViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +96,7 @@ fun FeatureHelpBottomSheet(
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val statusBarIconViewModel: StatusBarIconViewModel = viewModel()
     val scrollState = rememberScrollState()
     val view = LocalView.current
     val isUnsupported = !feature.isDeviceSupported(context)
@@ -130,12 +134,12 @@ fun FeatureHelpBottomSheet(
 
     EssentialsBottomSheet(
         onDismissRequest = onDismissRequest,
+        scrollState = scrollState,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -153,7 +157,7 @@ fun FeatureHelpBottomSheet(
                         Modifier
                             .size(40.dp)
                             .background(
-                                color = ColorUtil.getPastelColorFor(stringResource(feature.title)),
+                                color = ColorUtil.iconContainerColor(stringResource(feature.title)),
                                 shape = CircleShape,
                             ),
                     contentAlignment = Alignment.Center,
@@ -162,7 +166,7 @@ fun FeatureHelpBottomSheet(
                         painter = painterResource(id = feature.iconRes),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
-                        tint = ColorUtil.getVibrantColorFor(stringResource(feature.title)),
+                        tint = ColorUtil.iconTintColor(stringResource(feature.title)),
                     )
                 }
 
@@ -201,19 +205,38 @@ fun FeatureHelpBottomSheet(
                     )
                 }
 
-                FilledIconButton(
-                    onClick = {
-                        HapticUtil.performUIHaptic(view)
-                        showBugReport = true
+                SplitButtonLayout(
+                    leadingButton = {
+                        SplitButtonDefaults.OutlinedLeadingButton(
+                            onClick = {
+                                HapticUtil.performUIHaptic(view)
+                                Destinations.copyLink(context, feature.id)
+                            },
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.rounded_link_24),
+                                contentDescription = stringResource(R.string.action_copy_link),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     },
-                    modifier = Modifier.size(width = 52.dp, height = 40.dp),
-                    shape = CircleShape,
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.rounded_bug_report_24),
-                        contentDescription = stringResource(R.string.action_report_bug),
-                    )
-                }
+                    trailingButton = {
+                        SplitButtonDefaults.TrailingButton(
+                            onClick = {
+                                HapticUtil.performUIHaptic(view)
+                                showBugReport = true
+                            },
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.rounded_bug_report_24),
+                                contentDescription = stringResource(R.string.action_report_bug),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    },
+                )
             }
 
             // Online Help Media 
@@ -375,6 +398,12 @@ fun FeatureHelpBottomSheet(
             }
 
             val resetPrefixes = FeatureResetRegistry.prefixesFor(feature.id)
+            ConfigShareRegistry.descriptorFor(feature.id)?.let { descriptor ->
+                ConfigShareRow(
+                    descriptor = descriptor,
+                    onApplied = { onConfigApplied(context, feature.id, viewModel, statusBarIconViewModel) },
+                )
+            }
             if (feature.id == "Lock screen clock") {
                 HoldToContinueButton(
                     waitTimeProgress = 1f,
@@ -398,6 +427,7 @@ fun FeatureHelpBottomSheet(
                     HoldToContinueButton(
                         waitTimeProgress = 1f,
                         onContinue = {
+                            if (feature.id == "App volume") viewModel.restoreAllAppAudioFocus(context)
                             SettingsRepository(context).resetKeysWithPrefixes(resetPrefixes)
                             viewModel.check(context)
                             Toast.makeText(context, R.string.feature_reset_done, Toast.LENGTH_SHORT).show()

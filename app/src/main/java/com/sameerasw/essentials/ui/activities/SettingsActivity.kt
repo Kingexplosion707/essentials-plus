@@ -10,7 +10,14 @@
 package com.sameerasw.essentials
 
 import com.sameerasw.essentials.R
+import com.sameerasw.essentials.domain.DIYTabs
+import com.sameerasw.essentials.domain.registry.AppSettingsRegistry
+import com.sameerasw.essentials.domain.registry.WhatsNewRegistry
 import com.sameerasw.essentials.translation.TranslatableText
+import com.sameerasw.essentials.ui.modifiers.CopyLinkHost
+import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.linkKey
+import com.sameerasw.essentials.ui.modifiers.whatsNewSetting
 import com.sameerasw.essentials.ui.navigation.AppRoutes
 import com.sameerasw.essentials.BuildConfig
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -19,6 +26,7 @@ import com.sameerasw.essentials.ui.components.PullTitleHeader
 import com.sameerasw.essentials.data.repository.SettingsRepository
 import com.sameerasw.essentials.ui.activities.WallpaperStagingActivity
 import com.sameerasw.essentials.ui.core.cards.ConfigPickerItem
+import com.sameerasw.essentials.ui.core.sheets.ToolbarConfigBottomSheet
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -69,6 +77,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -83,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -99,7 +111,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
-import com.sameerasw.essentials.domain.DIYTabs
 import com.sameerasw.essentials.domain.registry.FeatureRegistry
 import com.sameerasw.essentials.domain.registry.PermissionRegistry
 import com.sameerasw.essentials.translation.TranslationManager
@@ -114,13 +125,14 @@ import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.pickers.PrivilegedModePicker
 import com.sameerasw.essentials.ui.core.cards.PermissionCard
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
+import com.sameerasw.essentials.ui.core.pickers.AppColorPicker
 import com.sameerasw.essentials.ui.core.pickers.AppIconPicker
 import com.sameerasw.essentials.ui.core.pickers.CrashReportingPicker
-import com.sameerasw.essentials.ui.core.pickers.DefaultTabPicker
 import com.sameerasw.essentials.ui.core.pickers.LanguagePicker
 import com.sameerasw.essentials.ui.core.sheets.GitHubAuthSheet
 import com.sameerasw.essentials.ui.core.sheets.ImportConfigConfirmationSheet
 import com.sameerasw.essentials.ui.core.sheets.InstructionsBottomSheet
+import com.sameerasw.essentials.ui.core.sheets.NotificationReportBottomSheet
 import com.sameerasw.essentials.ui.core.sheets.PreReleaseConfirmationSheet
 import com.sameerasw.essentials.ui.core.sheets.ShakeForHelp
 import com.sameerasw.essentials.ui.core.sheets.UnsupportedFeaturesConfirmationSheet
@@ -130,11 +142,18 @@ import com.sameerasw.essentials.ui.modifiers.BlurDirection
 import com.sameerasw.essentials.ui.modifiers.liquidRipple
 import com.sameerasw.essentials.ui.modifiers.progressiveBlur
 import com.sameerasw.essentials.ui.modifiers.scrollMotionBlur
+import com.sameerasw.essentials.ui.state.MarqueeSpeed
 import com.sameerasw.essentials.ui.theme.EssentialsTheme
 import com.sameerasw.essentials.ui.theme.Shapes
+import com.sameerasw.essentials.utils.PlayServices
 import com.sameerasw.essentials.utils.DeviceUtils
+import com.sameerasw.essentials.utils.AppResetHelper
+import com.sameerasw.essentials.ui.features.consciousgate.HoldToContinueButton
 import com.sameerasw.essentials.ui.core.pickers.SegmentedPicker
 import com.sameerasw.essentials.utils.AppHapticMode
+import com.sameerasw.essentials.ui.theme.UiDesign
+import com.sameerasw.essentials.ui.theme.UiDesignState
+import com.sameerasw.essentials.ui.state.AppTour
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.utils.PermissionGrantUtil
 import kotlinx.coroutines.withContext
@@ -151,6 +170,24 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun Modifier.settingRow(
+    key: String,
+    current: String?,
+): Modifier =
+    linkKey(key, AppSettingsRegistry.FEATURE_KEY)
+        .whatsNewSetting(key, WhatsNewRegistry.SETTINGS)
+        .linkKey(key).highlight(current == key)
+
+private fun permissionKey(
+    context: android.content.Context,
+    title: Any,
+): String =
+    AppSettingsRegistry.PERMISSION_PREFIX +
+        when (title) {
+            is Int -> context.resources.getResourceEntryName(title)
+            else -> title.toString().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        }
 
 class SettingsActivity : android.app.Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -169,6 +206,9 @@ fun SettingsContent(
     onAppIconSelectedWithPosition: ((com.sameerasw.essentials.domain.model.AppIcon, Offset) -> Unit)? = null,
     onAvatarLongClickWithPosition: ((Offset) -> Unit)? = null,
     onRippleToggleEnabledWithPosition: ((Offset) -> Unit)? = null,
+    onAppColorSelectedWithPosition: ((Offset) -> Unit)? = null,
+    tabNameInToolbar: Boolean = false,
+    highlightSetting: String? = null,
 ) {
     val isAccessibilityEnabled by viewModel.isAccessibilityEnabled
     val isWriteSecureSettingsEnabled by viewModel.isWriteSecureSettingsEnabled
@@ -191,6 +231,9 @@ fun SettingsContent(
     val context = LocalContext.current
     val hapticMode by HapticUtil.hapticMode
     var isPermissionsExpanded by remember { mutableStateOf(expandPermissionsInitial) }
+    LaunchedEffect(highlightSetting) {
+        if (highlightSetting == AppSettingsRegistry.PERMISSIONS || highlightSetting?.startsWith(AppSettingsRegistry.PERMISSION_PREFIX) == true) isPermissionsExpanded = true
+    }
     var showUpdateSheet by remember { mutableStateOf(false) }
     val updateInfo by viewModel.updateInfo
     val isUpdateAvailable by viewModel.isUpdateAvailable
@@ -210,10 +253,28 @@ fun SettingsContent(
     val isRootPermissionGranted by viewModel.isRootPermissionGranted
     val isDeveloperModeEnabled by viewModel.isDeveloperModeEnabled
     val grantScope = rememberCoroutineScope()
-    var showInstructionsSheet by remember { mutableStateOf(false) }
+    var showInstructionsSheet by remember { mutableStateOf(highlightSetting?.startsWith("guide_") == true) }
     var showShizukuHelpBottomSheet by remember { mutableStateOf(false) }
     var showHiddenDebuggingHelpSheet by remember { mutableStateOf(false) }
+    var showResetAllInfo by remember { mutableStateOf(false) }
+    var showNotificationReport by remember { mutableStateOf(false) }
+    if (showNotificationReport) {
+        NotificationReportBottomSheet(onDismissRequest = { showNotificationReport = false })
+    }
+    var isDeviceAdminActive by remember { mutableStateOf(PermissionUtils.isDeviceAdminActive(context)) }
+    LifecycleResumeEffect(Unit) {
+        isDeviceAdminActive = PermissionUtils.isDeviceAdminActive(context)
+        onPauseOrDispose {}
+    }
     var showUnsupportedFeaturesSheet by remember { mutableStateOf(false) }
+    var showToolbarConfigSheet by remember { mutableStateOf(false) }
+
+    if (showToolbarConfigSheet) {
+        ToolbarConfigBottomSheet(
+            viewModel = viewModel,
+            onDismissRequest = { showToolbarConfigSheet = false },
+        )
+    }
     var showPreReleaseConfirmSheet by remember { mutableStateOf(false) }
     var pendingPreReleaseState by remember { mutableStateOf(false) }
     var showImportConfirmSheet by remember { mutableStateOf(false) }
@@ -270,9 +331,14 @@ fun SettingsContent(
             try {
                 context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     if (viewModel.importConfigs(context, inputStream, keepPrefs)) {
-                        Toast
-                            .makeText(context, context.getString(R.string.settings_config_imported), Toast.LENGTH_SHORT)
-                            .show()
+                        val pendingTiles = viewModel.pendingQsTiles.value.size
+                        val message =
+                            if (pendingTiles > 0) {
+                                context.resources.getQuantityString(R.plurals.settings_config_imported_tiles, pendingTiles, pendingTiles)
+                            } else {
+                                context.getString(R.string.settings_config_imported)
+                            }
+                        Toast.makeText(context, message, if (pendingTiles > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                     } else {
                         Toast
                             .makeText(context, context.getString(R.string.settings_config_import_failed), Toast.LENGTH_SHORT)
@@ -289,21 +355,29 @@ fun SettingsContent(
         }
     }
 
+    val exportScope = rememberCoroutineScope()
     val exportLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
             uri?.let {
-                try {
-                    context.contentResolver.openOutputStream(it)?.use { outputStream ->
-                        viewModel.exportConfigs(context, outputStream)
-                        Toast
-                            .makeText(context, context.getString(R.string.settings_config_exported), Toast.LENGTH_SHORT)
-                            .show()
+                exportScope.launch {
+                    try {
+                        val exported =
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openOutputStream(it)?.use { outputStream ->
+                                    viewModel.exportConfigs(context, outputStream)
+                                }
+                            }
+                        if (exported != null) {
+                            Toast
+                                .makeText(context, context.getString(R.string.settings_config_exported), Toast.LENGTH_SHORT)
+                                .show()
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(context, context.getString(R.string.settings_config_export_failed), Toast.LENGTH_SHORT).show()
+                        e.printStackTrace()
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(context, context.getString(R.string.settings_config_export_failed), Toast.LENGTH_SHORT).show()
-                    e.printStackTrace()
                 }
             }
         }
@@ -329,6 +403,7 @@ fun SettingsContent(
     if (showInstructionsSheet) {
         InstructionsBottomSheet(
             onDismissRequest = { showInstructionsSheet = false },
+            highlightSetting = highlightSetting,
         )
     }
 
@@ -389,7 +464,7 @@ fun SettingsContent(
             },
             onPickCustom = {
                 showImportBackupPicker = false
-                importLauncher.launch(arrayOf("application/json"))
+                importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             },
         )
     }
@@ -410,6 +485,12 @@ fun SettingsContent(
     }
 
     ShakeForHelp(viewModel = viewModel)
+
+    if (showResetAllInfo) {
+        com.sameerasw.essentials.ui.core.sheets.ResetAllInfoBottomSheet(
+            onDismissRequest = { showResetAllInfo = false },
+        )
+    }
 
     if (showHiddenDebuggingHelpSheet) {
         com.sameerasw.essentials.ui.core.sheets.HiddenDebuggingHelpBottomSheet(
@@ -481,9 +562,10 @@ fun SettingsContent(
         val view = LocalView.current
 
         PullTitleHeader(
-            title = stringResource(R.string.label_settings),
-            caption = appVersion,
+            title = if (tabNameInToolbar) appVersion else stringResource(R.string.label_settings),
+            caption = if (tabNameInToolbar) null else appVersion,
             state = headerState,
+            tab = DIYTabs.SETTINGS,
         )
 
         // Help & Guides
@@ -491,6 +573,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_help_24,
                 title = stringResource(R.string.label_help_guide),
+                modifier = Modifier.settingRow(AppSettingsRegistry.HELP_GUIDE, highlightSetting),
                 showToggle = false,
                 onClick = {
                     showInstructionsSheet = true
@@ -510,6 +593,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_mobile_check_24,
                 title = stringResource(R.string.label_auto_check_updates),
+                modifier = Modifier.settingRow(AppSettingsRegistry.AUTO_CHECK_UPDATES, highlightSetting),
                 description = stringResource(R.string.desc_auto_check_updates),
                 isChecked = isAutoUpdateEnabled,
                 onCheckedChange = { viewModel.setAutoUpdateEnabled(it, context) },
@@ -517,6 +601,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_experiment_24,
                 title = context.getString(R.string.check_pre_releases_label),
+                modifier = Modifier.settingRow(AppSettingsRegistry.PRE_RELEASES, highlightSetting),
                 description = context.getString(R.string.check_pre_releases_desc),
                 isChecked = isPreReleaseCheckEnabled,
                 onCheckedChange = { targetState ->
@@ -527,57 +612,60 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_notifications_unread_24,
                 title = stringResource(R.string.label_notify_new_updates),
+                modifier = Modifier.settingRow(AppSettingsRegistry.UPDATE_NOTIFICATIONS, highlightSetting),
                 isChecked = isUpdateNotificationEnabled,
                 onCheckedChange = { viewModel.setUpdateNotificationEnabled(it, context) },
             )
 
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.surfaceBright,
-                            shape = MaterialTheme.shapes.extraSmall,
-                        ).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val buttonText =
-                    if (isUpdateAvailable && !updateInfo?.versionName.isNullOrEmpty()) {
-                        stringResource(
-                            R.string.action_update_to_version,
-                            updateInfo?.versionName ?: "",
-                        )
-                    } else {
-                        stringResource(R.string.action_check_for_updates)
-                    }
-
-                val buttonIconRes = R.drawable.rounded_mobile_arrow_down_24
-
-                Button(
-                    onClick = {
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        viewModel.checkForUpdates(context, manual = true)
-                        showUpdateSheet = true
-                    },
+            CopyLinkHost(modifier = Modifier.settingRow(AppSettingsRegistry.CHECK_FOR_UPDATES, highlightSetting)) {
+                Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(horizontal = 4.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                            .background(
+                                MaterialTheme.colorScheme.surfaceBright,
+                                shape = MaterialTheme.shapes.extraSmall,
+                            ).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(id = buttonIconRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = buttonText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    val buttonText =
+                        if (isUpdateAvailable && !updateInfo?.versionName.isNullOrEmpty()) {
+                            stringResource(
+                                R.string.action_update_to_version,
+                                updateInfo?.versionName ?: "",
+                            )
+                        } else {
+                            stringResource(R.string.action_check_for_updates)
+                        }
+
+                    val buttonIconRes = R.drawable.rounded_mobile_arrow_down_24
+
+                    Button(
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            viewModel.checkForUpdates(context, manual = true)
+                            showUpdateSheet = true
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .padding(horizontal = 4.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = buttonIconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = buttonText,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -598,67 +686,77 @@ fun SettingsContent(
                 selectedIcon = selectedAppIcon,
                 onIconSelected = { viewModel.setAppIcon(it, context) },
                 onIconSelectedWithPosition = onAppIconSelectedWithPosition,
+                modifier = Modifier.settingRow(AppSettingsRegistry.APP_ICON, highlightSetting),
             )
 
-            val appLanguage by viewModel.appLanguage
-            LanguagePicker(
-                selectedLanguageCode = appLanguage,
-                onLanguageSelected = { viewModel.setAppLanguage(it) },
+            val appColorSeed by viewModel.appColorSeed
+            val appColorStyle by viewModel.appColorStyle
+            val appColorVariant by viewModel.appColorVariant
+            AppColorPicker(
+                selectedSeed = appColorSeed,
+                selectedStyle = appColorStyle,
+                selectedVariant = appColorVariant,
+                onVariantSelected = { viewModel.setAppColorVariant(it) },
+                onSelected = { seed, style -> viewModel.setAppColor(seed, style) },
+                onSelectedWithPosition = onAppColorSelectedWithPosition,
+                modifier = Modifier.settingRow(AppSettingsRegistry.APP_COLOR, highlightSetting),
             )
 
-            val defaultTab by viewModel.defaultTab
-            val availableTabs = remember { DIYTabs.entries.filter { it != DIYTabs.SETTINGS } }
-            DefaultTabPicker(
-                selectedTab = defaultTab,
-                onTabSelected = { viewModel.setDefaultTab(it, context) },
-                options = availableTabs,
+            val uiDesignLabels = mapOf(
+                UiDesign.AUTO to stringResource(R.string.label_auto),
+                UiDesign.EXPRESSIVE to stringResource(R.string.ui_design_expressive),
+                UiDesign.ONE_UI to stringResource(R.string.ui_design_one_ui),
             )
+            ConfigPickerItem(
+                title = stringResource(R.string.label_ui_design),
+                iconRes = R.drawable.rounded_styler_24,
+                selectedValue = uiDesignLabels.getValue(UiDesignState.selected),
+                infoText = stringResource(R.string.ui_design_experimental_info),
+                modifier = Modifier.settingRow(AppSettingsRegistry.UI_DESIGN, highlightSetting),
+            ) {
+                UiDesign.entries.forEach { design ->
+                    SegmentedDropdownMenuItem(
+                        text = { Text(uiDesignLabels.getValue(design)) },
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            UiDesignState.save(context, design)
+                        },
+                    )
+                }
+            }
 
             IconToggleItem(
-                iconRes = R.drawable.rounded_touch_app_24,
-                title = stringResource(R.string.setting_swipe_tabs_title),
-                isChecked = viewModel.isSwipeTabsEnabled.value,
-                onCheckedChange = { viewModel.setSwipeTabsEnabled(it) },
+                iconRes = R.drawable.rounded_format_size_24,
+                title = stringResource(R.string.setting_use_system_font_title),
+                isChecked = viewModel.useSystemFont.value,
+                onCheckedChange = { viewModel.setUseSystemFont(it) },
+                modifier = Modifier.settingRow(AppSettingsRegistry.SYSTEM_FONT, highlightSetting),
             )
-
-            val hapticModeLabels = mapOf(
-                AppHapticMode.DISABLED to stringResource(R.string.haptic_mode_disabled),
-                AppHapticMode.ENABLED to stringResource(R.string.haptic_mode_enabled),
-                AppHapticMode.STRONGER to stringResource(R.string.haptic_mode_stronger),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall)
-                    .padding(top = 12.dp),
-            ) {
-                TranslatableText(
-                    stringResId = R.string.label_haptics_title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                SegmentedPicker(
-                    items = AppHapticMode.entries,
-                    selectedItem = hapticMode,
-                    onItemSelected = { HapticUtil.saveHapticMode(context, it) },
-                    labelProvider = { hapticModeLabels.getValue(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    title = stringResource(R.string.label_haptic_feedback),
-                )
-            }
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_invert_colors_24,
                 title = stringResource(R.string.setting_pitch_black_theme_title),
+                modifier = Modifier.settingRow(AppSettingsRegistry.PITCH_BLACK_THEME, highlightSetting),
                 isChecked = viewModel.isPitchBlackThemeEnabled.value,
                 onCheckedChange = { viewModel.setPitchBlackThemeEnabled(it, context) },
             )
+
+            IconToggleItem(
+                iconRes = R.drawable.rounded_bottom_navigation_24,
+                title = stringResource(R.string.label_toolbar),
+                showToggle = false,
+                onClick = {
+                    showToolbarConfigSheet = true
+                },
+                modifier = Modifier.settingRow(AppSettingsRegistry.TOOLBAR, highlightSetting),
+            )
+
             val isBlurProblematic = remember { DeviceUtils.isBlurProblematicDevice() }
 
             IconToggleItem(
                 iconRes = R.drawable.rounded_blur_on_24,
                 title = stringResource(R.string.label_use_blur),
+                modifier = Modifier.settingRow(AppSettingsRegistry.BLUR, highlightSetting),
                 description =
                     if (isBlurProblematic) {
                         stringResource(R.string.msg_blur_compatibility_error)
@@ -673,6 +771,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_blur_linear_24,
                 title = stringResource(R.string.label_ripple_animation),
+                modifier = Modifier.settingRow(AppSettingsRegistry.RIPPLE_ANIMATION, highlightSetting),
                 isChecked = viewModel.isRippleSettingEnabled.value,
                 onCheckedChange = { viewModel.setRippleEnabled(it, context) },
                 onCheckedChangeWithPosition = { isChecked, pos ->
@@ -685,6 +784,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_settings_motion_mode_24,
                 title = stringResource(R.string.label_motion_blur),
+                modifier = Modifier.settingRow(AppSettingsRegistry.MOTION_BLUR, highlightSetting),
                 isChecked = viewModel.isMotionBlurSettingEnabled.value,
                 onCheckedChange = { viewModel.setMotionBlurEnabled(it, context) },
             )
@@ -693,6 +793,7 @@ fun SettingsContent(
                 ConfigSliderItem(
                     iconRes = R.drawable.rounded_settings_motion_mode_24,
                     title = stringResource(R.string.label_motion_blur_amount),
+                    modifier = Modifier.settingRow(AppSettingsRegistry.MOTION_BLUR_AMOUNT, highlightSetting),
                     value = viewModel.motionBlurScale.floatValue,
                     onValueChange = { viewModel.setMotionBlurScale(it, context) },
                     valueRange = 0.5f..2.5f,
@@ -701,18 +802,57 @@ fun SettingsContent(
                 )
             }
 
-            IconToggleItem(
-                iconRes = R.drawable.rounded_music_video_24,
-                title = stringResource(R.string.label_online_help_media),
-                isChecked = viewModel.isOnlineHelpMediaEnabled.value,
-                onCheckedChange = { viewModel.setOnlineHelpMediaEnabled(it, context) },
+            ConfigSliderItem(
+                iconRes = R.drawable.rounded_speed_24,
+                title = stringResource(R.string.label_marquee_speed),
+                modifier = Modifier.settingRow(AppSettingsRegistry.MARQUEE_SPEED, highlightSetting),
+                value = MarqueeSpeed.multiplier,
+                onValueChange = { viewModel.setMarqueeSpeed(it) },
+                valueRange = MarqueeSpeed.RANGE,
+                steps = 10,
+                increment = 0.25f,
+                valueFormatter = { "%.2fx".format(it) },
             )
 
-            IconToggleItem(
-                iconRes = R.drawable.rounded_mobile_vibrate_24,
-                title = stringResource(R.string.label_shake_for_help),
-                isChecked = viewModel.isShakeForHelpEnabled.value,
-                onCheckedChange = { viewModel.setShakeForHelpEnabled(it, context) },
+            if (remember { com.sameerasw.essentials.ui.components.SeasonalEffects.current() != null }) {
+                IconToggleItem(
+                    iconRes = R.drawable.rounded_snowflake_24,
+                    modifier = Modifier.settingRow(AppSettingsRegistry.SEASONAL_EFFECTS, highlightSetting),
+                    title = stringResource(R.string.label_seasonal_effects),
+                    isChecked = viewModel.isSeasonalEffectsEnabled.value,
+                    onCheckedChange = { viewModel.setSeasonalEffectsEnabled(it) },
+                )
+            }
+
+            val hapticModeLabels = mapOf(
+                AppHapticMode.DISABLED to stringResource(R.string.haptic_mode_disabled),
+                AppHapticMode.ENABLED to stringResource(R.string.haptic_mode_enabled),
+                AppHapticMode.STRONGER to stringResource(R.string.haptic_mode_stronger),
+            )
+            CopyLinkHost(modifier = Modifier.settingRow(AppSettingsRegistry.HAPTICS, highlightSetting).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, MaterialTheme.shapes.extraSmall).padding(top = 12.dp)) {
+                Column() {
+                    TranslatableText(
+                        stringResId = R.string.label_haptics_title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    SegmentedPicker(
+                        items = AppHapticMode.entries,
+                        selectedItem = hapticMode,
+                        onItemSelected = { HapticUtil.saveHapticMode(context, it) },
+                        labelProvider = { hapticModeLabels.getValue(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        title = stringResource(R.string.label_haptic_feedback),
+                    )
+                }
+            }
+
+            val appLanguage by viewModel.appLanguage
+            LanguagePicker(
+                selectedLanguageCode = appLanguage,
+                onLanguageSelected = { viewModel.setAppLanguage(it) },
+                modifier = Modifier.settingRow(AppSettingsRegistry.LANGUAGE, highlightSetting),
             )
         }
 
@@ -727,47 +867,40 @@ fun SettingsContent(
         )
 
         RoundedCardContainer {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(72.dp)
-                        .background(
+            CopyLinkHost(modifier = Modifier.settingRow(AppSettingsRegistry.PERMISSIONS, highlightSetting).fillMaxWidth().height(72.dp).background(
                             color = MaterialTheme.colorScheme.surfaceBright,
                             shape = Shapes.extraSmall,
-                        )
-                        .onGloballyPositioned { coordinates ->
+                        ).onGloballyPositioned { coordinates ->
                             permissionsSectionY = coordinates.positionInParent().y
-                        }
-                        .clickable { isPermissionsExpanded = !isPermissionsExpanded }
-                        .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        }.clickable { isPermissionsExpanded = !isPermissionsExpanded }.padding(horizontal = 16.dp)) {
+                Row(                verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.rounded_shield_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        TranslatableText(
+                            stringResId = R.string.settings_permissions_all,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     Icon(
-                        painter = painterResource(id = R.drawable.rounded_shield_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    TranslatableText(
-                        stringResId = R.string.settings_permissions_all,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        painter =
+                            painterResource(
+                                id = if (isPermissionsExpanded) R.drawable.rounded_keyboard_arrow_up_24 else R.drawable.rounded_keyboard_arrow_down_24,
+                            ),
+                        contentDescription = stringResource(if (isPermissionsExpanded) R.string.action_collapse else R.string.action_expand),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(
-                    painter =
-                        painterResource(
-                            id = if (isPermissionsExpanded) R.drawable.rounded_keyboard_arrow_up_24 else R.drawable.rounded_keyboard_arrow_down_24,
-                        ),
-                    contentDescription = stringResource(if (isPermissionsExpanded) R.string.action_collapse else R.string.action_expand),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             AnimatedVisibility(
@@ -806,6 +939,7 @@ fun SettingsContent(
                 ) {
                     permissionItems.forEach { item ->
                         PermissionCard(
+                            modifier = Modifier.settingRow(permissionKey(context, item.title), highlightSetting),
                             iconRes = item.iconRes,
                             title = item.title,
                             dependentFeatures = item.dependentFeatures,
@@ -825,6 +959,7 @@ fun SettingsContent(
             }
 
             PrivilegedModePicker(
+                modifier = Modifier.settingRow(AppSettingsRegistry.PRIVILEGED_MODE, highlightSetting),
                 selectedMode = viewModel.privilegedMode.value,
                 onModeSelected = { viewModel.setPrivilegedMode(it, context) },
             )
@@ -966,6 +1101,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_adb_24,
                 title = stringResource(R.string.setting_hidden_debugging_title),
+                modifier = Modifier.settingRow(AppSettingsRegistry.HIDDEN_DEBUGGING, highlightSetting),
                 isChecked = viewModel.isHiddenDebuggingSupport.value,
                 onCheckedChange = { checked ->
                     viewModel.setHiddenDebuggingSupport(checked)
@@ -983,6 +1119,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_data_usage_24,
                 title = stringResource(R.string.setting_use_usage_access_title),
+                modifier = Modifier.settingRow(AppSettingsRegistry.USAGE_ACCESS, highlightSetting),
                 description = stringResource(R.string.setting_use_usage_access_desc),
                 isChecked = viewModel.isUseUsageAccess.value,
                 onCheckedChange = { viewModel.setUseUsageAccess(it, context) },
@@ -992,6 +1129,7 @@ fun SettingsContent(
                 IconToggleItem(
                     iconRes = R.drawable.rounded_auto_awesome_24,
                     title = stringResource(R.string.settings_genai_automation_title),
+                    modifier = Modifier.settingRow(AppSettingsRegistry.GENAI_AUTOMATION, highlightSetting),
                     description = stringResource(R.string.settings_genai_automation_desc),
                     isChecked = isGenAIAutomationEnabled,
                     onCheckedChange = { viewModel.setGenAIAutomationEnabled(it, context) },
@@ -1010,7 +1148,24 @@ fun SettingsContent(
         )
 
         RoundedCardContainer {
+            IconToggleItem(
+                iconRes = R.drawable.rounded_music_video_24,
+                title = stringResource(R.string.label_online_help_media),
+                modifier = Modifier.settingRow(AppSettingsRegistry.ONLINE_HELP_MEDIA, highlightSetting),
+                isChecked = viewModel.isOnlineHelpMediaEnabled.value,
+                onCheckedChange = { viewModel.setOnlineHelpMediaEnabled(it, context) },
+            )
+
+            IconToggleItem(
+                iconRes = R.drawable.rounded_mobile_vibrate_24,
+                title = stringResource(R.string.label_shake_for_help),
+                modifier = Modifier.settingRow(AppSettingsRegistry.SHAKE_FOR_HELP, highlightSetting),
+                isChecked = viewModel.isShakeForHelpEnabled.value,
+                onCheckedChange = { viewModel.setShakeForHelpEnabled(it, context) },
+            )
+
             CrashReportingPicker(
+                modifier = Modifier.settingRow(AppSettingsRegistry.CRASH_REPORTING, highlightSetting),
                 selectedMode = sentryMode,
                 onModeSelected = { viewModel.setSentryReportMode(it, context) },
             )
@@ -1018,6 +1173,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_release_alert_24,
                 title = stringResource(R.string.setting_enable_unsupported_features_title),
+                modifier = Modifier.settingRow(AppSettingsRegistry.UNSUPPORTED_FEATURES, highlightSetting),
                 description = stringResource(R.string.setting_enable_unsupported_features_desc),
                 isChecked = viewModel.isEnableUnsupportedFeatures.value,
                 onCheckedChange = { enabled ->
@@ -1033,6 +1189,7 @@ fun SettingsContent(
                 IconToggleItem(
                     iconRes = R.drawable.rounded_flashlight_on_24,
                     title = stringResource(R.string.setting_force_flashlight_controls_title),
+                    modifier = Modifier.settingRow(AppSettingsRegistry.FORCE_FLASHLIGHT_CONTROLS, highlightSetting),
                     description = stringResource(R.string.setting_force_flashlight_controls_desc),
                     isChecked = viewModel.isForceFlashlightControls.value,
                     onCheckedChange = { enabled -> viewModel.setForceFlashlightControls(enabled) },
@@ -1042,68 +1199,98 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_archive_24,
                 title = stringResource(R.string.setting_show_legacy_features_title),
+                modifier = Modifier.settingRow(AppSettingsRegistry.LEGACY_FEATURES, highlightSetting),
                 description = stringResource(R.string.setting_show_legacy_features_desc),
                 isChecked = viewModel.isShowLegacyFeatures.value,
                 onCheckedChange = { enabled -> viewModel.setShowLegacyFeatures(enabled, context) },
             )
 
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
+            val playServicesAvailable = remember { PlayServices.isAvailable(context) }
+            if (!playServicesAvailable) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceBright,
+                                shape = Shapes.extraSmall,
+                            ).padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_release_alert_24),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TranslatableText(
+                            stringResId = R.string.settings_play_services_missing_title,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TranslatableText(
+                            stringResId = R.string.settings_play_services_missing_list,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            CopyLinkHost(modifier = Modifier.settingRow(AppSettingsRegistry.BACKUP, highlightSetting).fillMaxWidth().background(
                             color = MaterialTheme.colorScheme.surfaceBright,
                             shape = Shapes.extraSmall,
-                        ).padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = {
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        val timeStamp =
-                            SimpleDateFormat(
-                                "yyyyMMdd_HHmmss",
-                                Locale.getDefault(),
-                            ).format(Date())
-                        exportLauncher.launch("essentials_config_$timeStamp.json")
-                    },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 44.dp),
-                    shape = ButtonGroupDefaults.connectedLeadingButtonShapes().shape,
+                        ).padding(16.dp)) {
+                Row(                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_vertical_align_top_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    TranslatableText(R.string.btn_export_config)
-                }
-                Button(
-                    onClick = {
-                        HapticUtil.performVirtualKeyHaptic(view)
-                        if (com.sameerasw.essentials.utils.AutoBackupManager.canListBackups(context)) {
-                            showImportBackupPicker = true
-                        } else {
-                            importLauncher.launch(arrayOf("application/json"))
-                        }
-                    },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 44.dp),
-                    shape = ButtonGroupDefaults.connectedTrailingButtonShapes().shape,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_vertical_align_bottom_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    TranslatableText(R.string.btn_import_config)
+                    Button(
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            val timeStamp =
+                                SimpleDateFormat(
+                                    "yyyyMMdd_HHmmss",
+                                    Locale.getDefault(),
+                                ).format(Date())
+                            exportLauncher.launch("essentials_config_$timeStamp.json")
+                        },
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp),
+                        shape = ButtonGroupDefaults.connectedLeadingButtonShapes().shape,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_vertical_align_top_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TranslatableText(R.string.btn_export_config)
+                    }
+                    Button(
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            if (com.sameerasw.essentials.utils.AutoBackupManager.canListBackups(context)) {
+                                showImportBackupPicker = true
+                            } else {
+                                importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                            }
+                        },
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp),
+                        shape = ButtonGroupDefaults.connectedTrailingButtonShapes().shape,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_vertical_align_bottom_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TranslatableText(R.string.btn_import_config)
+                    }
                 }
             }
         }
@@ -1182,6 +1369,7 @@ fun SettingsContent(
             IconToggleItem(
                 iconRes = R.drawable.rounded_translate_24,
                 title = stringResource(R.string.settings_translate_mode),
+                modifier = Modifier.settingRow(AppSettingsRegistry.TRANSLATION_MODE, highlightSetting),
                 description =
                     if (isEnglishApp) {
                         stringResource(R.string.translation_english_app_desc)
@@ -1266,6 +1454,7 @@ fun SettingsContent(
         RoundedCardContainer {
             FeatureCard(
                 title = R.string.action_restart_systemui,
+                modifier = Modifier.settingRow(AppSettingsRegistry.RESTART_SYSTEMUI, highlightSetting),
                 description = R.string.desc_restart_systemui,
                 isEnabled = true,
                 onToggle = {},
@@ -1273,6 +1462,59 @@ fun SettingsContent(
                 onClick = { viewModel.restartSystemUI() },
                 iconRes = R.drawable.rounded_refresh_24,
             )
+            if (isDeviceAdminActive) {
+                FeatureCard(
+                    title = R.string.action_remove_device_admin,
+                    isEnabled = true,
+                    onToggle = {},
+                    showToggle = false,
+                    onClick = {
+                        AppResetHelper.removeDeviceAdmin(context)
+                        isDeviceAdminActive = PermissionUtils.isDeviceAdminActive(context)
+                        if (!isDeviceAdminActive) {
+                            Toast.makeText(context, context.getString(R.string.toast_device_admin_removed), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    iconRes = R.drawable.rounded_admin_panel_settings_24,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val resetView = LocalView.current
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            HoldToContinueButton(
+                waitTimeProgress = 1f,
+                onContinue = { AppResetHelper.resetAll(context) },
+                onHoldingChange = {},
+                modifier = Modifier.weight(1f),
+                holdDurationMillis = 3_000L,
+                holdLabel = stringResource(R.string.settings_reset_all_hold),
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                progressColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+            )
+            FilledTonalIconButton(
+                onClick = {
+                    HapticUtil.performUIHaptic(resetView)
+                    showResetAllInfo = true
+                },
+                modifier = Modifier.size(width = 58.dp, height = 58.dp),
+                shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceBright,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.rounded_info_24),
+                    contentDescription = stringResource(R.string.settings_reset_all_info_title),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1311,6 +1553,12 @@ fun SettingsContent(
             RoundedCardContainer {
                 com.sameerasw.essentials.ui.features.system.AutoBackupSetting()
 
+                com.sameerasw.essentials.ui.components.WhatsNewToggleItem()
+
+                com.sameerasw.essentials.ui.components.ForceMobileLayoutToggleItem(
+                    modifier = Modifier.whatsNewSetting("force_mobile_layout", WhatsNewRegistry.SETTINGS),
+                )
+
                 Column(
                     modifier =
                         Modifier
@@ -1330,12 +1578,18 @@ fun SettingsContent(
                                 viewModel.check(context)
                                 Toast.makeText(
                                     context,
-                                    context.getString(if (done) R.string.toast_permissions_granted else R.string.shizuku_not_running_desc),
+                                    context.getString(
+                                        when {
+                                            done -> R.string.toast_permissions_granted
+                                            isRootEnabled -> R.string.root_not_available_toast
+                                            else -> R.string.shizuku_not_running_desc
+                                        },
+                                    ),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         },
-                        enabled = isShizukuAvailable && isShizukuPermissionGranted,
+                        enabled = if (isRootEnabled) isRootPermissionGranted else isShizukuAvailable && isShizukuPermissionGranted,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -1438,6 +1692,40 @@ fun SettingsContent(
                     Button(
                         onClick = {
                             HapticUtil.performVirtualKeyHaptic(view)
+                            AppTour.reset()
+                            Toast.makeText(context, context.getString(R.string.tour_reset_toast), Toast.LENGTH_SHORT).show()
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp),
+                        shape = ButtonDefaults.shape,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_tour_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TranslatableText(
+                            stringResId = R.string.action_reset_tour,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceBright,
+                                shape = Shapes.extraSmall,
+                            ).padding(16.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
                             throw RuntimeException("Simulated crash from Developer Options")
                         },
                         modifier =
@@ -1464,9 +1752,43 @@ fun SettingsContent(
                     }
                 }
 
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceBright,
+                                shape = Shapes.extraSmall,
+                            ).padding(16.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            HapticUtil.performVirtualKeyHaptic(view)
+                            showNotificationReport = true
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp),
+                        shape = ButtonDefaults.shape,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_bug_report_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TranslatableText(
+                            stringResId = R.string.action_extract_notification_data,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+
                 IconToggleItem(
                     iconRes = R.drawable.rounded_settings_accessibility_24,
                     title = stringResource(R.string.feat_auto_accessibility_title),
+                    modifier = Modifier.settingRow(AppSettingsRegistry.AUTO_ACCESSIBILITY, highlightSetting),
                     description = stringResource(R.string.feat_auto_accessibility_desc),
                     isChecked = viewModel.isAutoAccessibilityEnabled.value,
                     onCheckedChange = { viewModel.setAutoAccessibilityEnabled(it, context) },
@@ -1475,6 +1797,7 @@ fun SettingsContent(
                 IconToggleItem(
                     iconRes = R.drawable.rounded_border_top_24,
                     title = stringResource(R.string.debug_ui_margin_overlay_title),
+                    modifier = Modifier.settingRow(AppSettingsRegistry.UI_MARGIN_OVERLAY, highlightSetting),
                     isChecked = viewModel.isDebugUiMarginOverlay.value,
                     onCheckedChange = { viewModel.setDebugUiMarginOverlay(it) },
                 )

@@ -35,6 +35,7 @@ import com.sameerasw.essentials.ui.core.cards.IconToggleItem
 import com.sameerasw.essentials.ui.core.containers.RoundedCardContainer
 import com.sameerasw.essentials.ui.core.sheets.AppSelectionSheet
 import com.sameerasw.essentials.ui.modifiers.highlight
+import com.sameerasw.essentials.ui.modifiers.linkKey
 import com.sameerasw.essentials.utils.HapticUtil
 import com.sameerasw.essentials.viewmodels.MainViewModel
 
@@ -74,7 +75,7 @@ fun FlashlightPulseSettingsUI(
                 onCheckedChange = { checked ->
                     viewModel.setFlashlightPulseEnabled(checked, context)
                 },
-                modifier = Modifier.highlight(highlightSetting == "flashlight_pulse" || highlightSetting == "flashlight_pulse_enabled"),
+                modifier = Modifier.linkKey("flashlight_pulse").highlight(highlightSetting == "flashlight_pulse" || highlightSetting == "flashlight_pulse_enabled"),
             )
             if (viewModel.isFlashlightPulseEnabled.value) {
                 IconToggleItem(
@@ -85,7 +86,7 @@ fun FlashlightPulseSettingsUI(
                         viewModel.setFlashlightPulseFacedownOnly(checked, context)
                     },
                     modifier =
-                        Modifier.highlight(
+                        Modifier.linkKey("flashlight_pulse_facedown").highlight(
                             highlightSetting == "flashlight_pulse_facedown" || highlightSetting == "flashlight_pulse_facedown_only",
                         ),
                 )
@@ -97,7 +98,7 @@ fun FlashlightPulseSettingsUI(
                     onCheckedChange = { checked ->
                         viewModel.setFlashlightPulseDisableOnDnd(checked, context)
                     },
-                    modifier = Modifier.highlight(highlightSetting == "flashlight_pulse_disable_on_dnd"),
+                    modifier = Modifier.highlight("flashlight_pulse_disable_on_dnd", highlightSetting),
                 )
 
                 ConfigSliderItem(
@@ -107,7 +108,7 @@ fun FlashlightPulseSettingsUI(
                     valueRange = 0.01f..1f,
                     valueFormatter = { "${Math.round(it * 100)}%" },
                     increment = 0.01f,
-                    modifier = Modifier.highlight(highlightSetting == "flashlight_pulse_max_intensity"),
+                    modifier = Modifier.highlight("flashlight_pulse_max_intensity", highlightSetting),
                 )
             }
             IconToggleItem(
@@ -117,7 +118,7 @@ fun FlashlightPulseSettingsUI(
                 onCheckedChange = { checked ->
                     viewModel.setFlashlightPulseUseLightingApps(checked, context)
                 },
-                modifier = Modifier.highlight(highlightSetting == "flashlight_pulse_same_apps"),
+                modifier = Modifier.highlight("flashlight_pulse_same_apps", highlightSetting),
             )
         }
 
